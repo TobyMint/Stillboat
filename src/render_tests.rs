@@ -1,0 +1,251 @@
+//! In-memory GPUI component tests. No desktop window, tray, global hotkey,
+//! foreground inspection, external input or system notifications are involved.
+use super::*;
+use gpui::{NoopTextSystem, TestApp, TestAppWindow};
+use std::{fs, sync::Arc};
+
+fn rig(suffix: &str) -> (TestApp, TestAppWindow<Home>, std::path::PathBuf) {
+    let dir =
+        std::env::temp_dir().join(format!("stillboat-render-{}-{suffix}", std::process::id()));
+    fs::create_dir(&dir).unwrap();
+    let store = Store { dir: dir.clone() };
+    let mut app = TestApp::with_text_system_and_assets(
+        Arc::new(NoopTextSystem::new()),
+        Arc::new(design::Assets),
+    );
+    app.update(input::bind);
+    let window = app.open_window(|w, cx| Home::new(Book::default(), store, None, w, cx));
+    (app, window, dir)
+}
+fn action(win: &mut TestAppWindow<Home>, cmd: Command) {
+    win.update(|home, w, cx| home.act(cmd, w, cx));
+    win.draw();
+}
+fn update_field(win: &mut TestAppWindow<Home>, title: &str) {
+    win.update(|home, w, cx| home.input(title, "内容", w, cx));
+    win.draw();
+}
+#[test]
+fn all_panes_and_session_lifecycle() {
+    let (_app, mut win, dir) = rig("panes");
+    win.simulate_resize(size(px(1000.), px(690.)));
+    win.draw();
+    for tab in 0..=2 {
+        action(&mut win, Command::Page(Page::Settings(tab)));
+    }
+    for dialog in [Dialog::Guide, Dialog::Forget, Dialog::Clear] {
+        action(&mut win, Command::Open(dialog));
+        action(&mut win, Command::Back);
+    }
+    action(&mut win, Command::Page(Page::Journal));
+    action(&mut win, Command::Page(Page::Home));
+    action(&mut win, Command::Open(Dialog::Minutes));
+    update_field(&mut win, "999");
+    action(&mut win, Command::Accept);
+    assert_eq!(win.read(|home, _| home.dialog), Some(Dialog::Minutes));
+    update_field(&mut win, "37");
+    action(&mut win, Command::Accept);
+    action(&mut win, Command::Select(Tea::Black));
+    win.update(|home, w, cx| home.draft("写出第一段 🍵", w, cx));
+    action(&mut win, Command::Start);
+    win.read(|h, _| {
+        let s = h.book.active.as_ref().unwrap();
+        assert_eq!(s.title, "写出第一段 🍵");
+        assert_eq!(s.target, 2220);
+        assert_eq!(s.tea, Tea::Black);
+    });
+    for _ in 0..4 {
+        action(&mut win, Command::Brew);
+        action(&mut win, Command::ExtendBrew);
+        action(&mut win, Command::Pour);
+    }
+    action(&mut win, Command::Open(Dialog::Pot));
+    action(&mut win, Command::Select(Tea::Green));
+    action(&mut win, Command::Leave);
+    action(&mut win, Command::Resume(false));
+    action(&mut win, Command::Open(Dialog::Rename));
+    update_field(&mut win, "整理细节");
+    action(&mut win, Command::Accept);
+    action(&mut win, Command::Open(Dialog::Idea));
+    update_field(&mut win, "想试试冷泡茶");
+    action(&mut win, Command::Accept);
+    action(&mut win, Command::Open(Dialog::Idea));
+    update_field(&mut win, "回一条重要消息");
+    action(&mut win, Command::DoNow);
+    assert_eq!(
+        win.read(|h, _| h
+            .book
+            .active
+            .as_ref()
+            .unwrap()
+            .aside_title()
+            .map(str::to_string)),
+        Some("回一条重要消息".to_string())
+    );
+    action(&mut win, Command::ExtendAside);
+    action(&mut win, Command::Resume(false));
+    action(&mut win, Command::Open(Dialog::Exit));
+    action(&mut win, Command::Back);
+    action(&mut win, Command::Open(Dialog::Finish));
+    update_field(&mut win, "补一张图");
+    action(&mut win, Command::Accept);
+    assert_eq!(win.read(|h, _| h.page), Page::Receipt(0));
+    action(&mut win, Command::Page(Page::Journal));
+    action(&mut win, Command::Page(Page::Entry(0)));
+    action(&mut win, Command::FromNext(0));
+    win.read(|h, cx| {
+        assert_eq!(h.intent.read(cx).input(), "补一张图");
+        let s = &h.book.history[0];
+        assert_eq!(s.title, "整理细节");
+        assert_eq!(s.cups.len(), 4);
+        assert_eq!(s.notes[0].text, "想试试冷泡茶");
+        assert_eq!(h.store.load().unwrap().0.history.len(), 1);
+    });
+    action(&mut win, Command::FromNote(0, 0));
+    assert_eq!(win.read(|h, cx| h.intent.read(cx).input()), "想试试冷泡茶");
+    action(&mut win, Command::Page(Page::Entry(0)));
+    action(&mut win, Command::Open(Dialog::Remove(0)));
+    action(&mut win, Command::Back);
+    assert_eq!(win.read(|h, _| h.book.history.len()), 1);
+    action(&mut win, Command::Open(Dialog::Remove(0)));
+    action(&mut win, Command::Accept);
+    win.read(|h, _| {
+        assert!(h.book.history.is_empty());
+        assert!(h.store.load().unwrap().0.history.is_empty());
+        assert!(h.book.draft.contains("冷泡茶"));
+    });
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn shared_mini_window_and_notices() {
+    let (mut app, mut win, dir) = rig("bubble");
+    let root = win.handle();
+    let mut bubble = app.open_window(|w, cx| Bubble::new(root, w, cx));
+    bubble.simulate_resize(size(px(354.), px(90.)));
+    action(&mut win, Command::Start);
+    bubble.draw();
+    for command in [
+        Command::Brew,
+        Command::Pour,
+        Command::Leave,
+        Command::Resume(false),
+    ] {
+        action(&mut win, command);
+        bubble.draw();
+    }
+    bubble.simulate_resize(size(px(354.), px(136.)));
+    action(&mut win, Command::Preview);
+    bubble.draw();
+    action(&mut win, Command::Useful);
+    assert_eq!(win.read(|h, _| h.book.learning.feedback), 0);
+    win.update(|home, _, cx| {
+        let s = home.book.active.as_mut().unwrap();
+        s.add_note("交材料", true);
+        s.phase_since = s.cursor - 305;
+        cx.notify();
+    });
+    win.draw();
+    bubble.draw();
+    action(&mut win, Command::Resume(false));
+    win.update(|home, _, cx| {
+        home.goal_prompt = true;
+        cx.notify();
+    });
+    bubble.draw();
+    win.update(|home, _, cx| {
+        home.goal_prompt = false;
+        home.book.active.as_mut().unwrap().phase = Phase::Idle;
+        cx.notify();
+    });
+    win.draw();
+    bubble.draw();
+    win.update(|home, _, cx| {
+        let s = home.book.active.as_mut().unwrap();
+        s.phase = Phase::Brew { seconds: 30 };
+        s.phase_since = s.cursor - 40;
+        cx.notify();
+    });
+    win.draw();
+    bubble.draw();
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn small_and_large_layout_long_unicode() {
+    let (_app, mut win, dir) = rig("long");
+    win.update(|home, w, cx| home.draft(&"长标题 👩‍💻 茶 🍃 ".repeat(15), w, cx));
+    for (width, height, scale) in [(735., 535., 1.0), (1000., 690., 1.25), (1500., 860., 1.75)] {
+        win.simulate_resize(size(px(width), px(height)));
+        win.simulate_scale_factor_change(scale);
+        win.draw();
+        for tab in 0..3 {
+            action(&mut win, Command::Page(Page::Settings(tab)));
+        }
+        action(&mut win, Command::Page(Page::Home));
+    }
+    action(&mut win, Command::Start);
+    action(&mut win, Command::Open(Dialog::Idea));
+    update_field(&mut win, &"abcdefg".repeat(30));
+    action(&mut win, Command::Accept);
+    action(&mut win, Command::Open(Dialog::Finish));
+    action(&mut win, Command::Accept);
+    win.simulate_resize(size(px(735.), px(535.)));
+    win.draw();
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn nudge_is_advisory_and_keeps_window_information_out_of_the_book() {
+    let (mut app, mut win, dir) = rig("advisory");
+    let root = win.handle();
+    let mut popup = app.open_window(|w, cx| Bubble::new(root, w, cx));
+    popup.simulate_resize(size(px(354.), px(136.)));
+    win.update(|h, w, cx| h.draft("写一个测试", w, cx));
+    action(&mut win, Command::Start);
+    let alert = |home: &mut Home| {
+        let end = now();
+        let s = home.book.active.as_mut().unwrap();
+        s.started = end - 80;
+        s.cursor = s.started;
+        s.phase_since = s.cursor;
+        s.spans.clear();
+        home.coach = Coach::default();
+        let fg = attention::Foreground {
+            target: Default::default(),
+            title: "坐着火车旅行 - 哔哩哔哩".into(),
+            app: "synthetic.exe".into(),
+        };
+        for t in s.started + 1..=end {
+            s.tick(t, 0, 0);
+            home.coach.observe(t, &s.title, &fg, &home.book.learning, 1);
+        }
+        assert!(home.coach.pending.is_some());
+        assert_eq!(s.work(), 80);
+        assert_eq!(s.spent(Kind::Drift), 0);
+    };
+    win.update(|h, _, cx| {
+        alert(h);
+        cx.notify();
+    });
+    win.draw();
+    popup.draw();
+    action(&mut win, Command::Snooze);
+    assert_eq!(win.read(|h, _| h.book.learning.feedback), 0);
+    win.update(|h, _, cx| {
+        alert(h);
+        cx.notify();
+    });
+    win.draw();
+    action(&mut win, Command::Drift);
+    win.read(|h, _| {
+        let s = h.book.active.as_ref().unwrap();
+        assert_eq!(s.returns, 1);
+        assert!(s.spent(Kind::Drift) > 25);
+        assert_eq!(s.work() + s.spent(Kind::Drift), s.cursor - s.started);
+        assert_eq!(h.book.learning.feedback, 1);
+        let json = fs::read_to_string(dir.join("journal.json")).unwrap();
+        assert!(!json.contains("火车旅行") && !json.contains("synthetic.exe"));
+    });
+    fs::remove_dir_all(dir).unwrap();
+}

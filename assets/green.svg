@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="300" height="208" viewBox="0 0 120 83">
+<defs>
+<linearGradient id="glaze" x1="0.04" x2="0.95" y1="0" y2="0.22">
+<stop stop-color="#90b59e"/><stop offset=".26" stop-color="#c7dbbf"/><stop offset=".68" stop-color="#90b59e"/><stop offset="1" stop-color="#648e77"/></linearGradient>
+<linearGradient id="liquid" x1="0.2" x2="0.38" y1="0" y2="1"><stop stop-color="#b4ca66"/><stop offset="1" stop-color="#d6dc7a"/></linearGradient>
+<linearGradient id="rim" x1=".2" x2="0" y1="1" y2=".04"><stop stop-color="#c7dbbf"/><stop offset="1" stop-color="#648e77"/></linearGradient>
+<radialGradient id="shade"><stop stop-color="#564424" stop-opacity=".24"/><stop offset="1" stop-color="#866644" stop-opacity="0"/></radialGradient>
+</defs>
+<ellipse cx="62" cy="70" rx="51" ry="8" fill="url(#shade)"/>
+<ellipse cx="60" cy="69" rx="29" ry="3.5" fill="#503724" opacity=".12"/>
+<path d="M40 61L41 68Q59 74 79 68L80 61Z" fill="url(#glaze)" stroke="#41685a" stroke-width="1.2"/>
+<path d="M17 29 Q22 66 60 66 Q98 66 103 29" fill="url(#glaze)" stroke="#41685a" stroke-width="1.45"/>
+<path d="M25 39Q28 52 45 59" fill="none" stroke="#fff9eb" stroke-linecap="round" stroke-width="3.5" opacity=".41"/>
+<path d="M92 45Q85 61 60 64 Q92 63 99 37Z" fill="#41685a" opacity=".3"/>
+<ellipse cx="60" cy="28" rx="43.2" ry="13.2" fill="url(#rim)" stroke="#41685a" stroke-width="1.5"/>
+<ellipse cx="60" cy="28" rx="41.5" ry="11.9" fill="none" stroke="#fffbed" stroke-width="1.75" opacity=".86"/>
+<ellipse cx="60" cy="30.5" rx="38" ry="9.1" fill="url(#liquid)" stroke="#41685a" stroke-opacity=".53" stroke-width=".9"/>
+<path d="M30 32Q44 39 67 36.5" fill="none" stroke="#fffbe9" stroke-linecap="round" stroke-width="1.8" opacity=".78"/>
+<path d="M72 24Q86 25 91 29" fill="none" stroke="#fffae7" stroke-linecap="round" stroke-width="1.25" opacity=".75"/>
+<path d="M50 32Q57 24 69 26 Q66 32 50 32Z" fill="#3b6743"/><path d="M48 32L66 27" stroke="#f1e4a8" stroke-width=".9" opacity=".8"/><path d="M75 33Q81 31 85 34Q79 36 75 33Z" fill="#3b6743"/>
+<g fill="#56836d" opacity=".85"><path d="M60 58Q62 47 76 47Q72 57 60 58Z"/><path d="M59 58Q50 57 49 49Q58 51 59 58Z"/></g><path d="M57 60L71 50" fill="none" stroke="#e3edcc" stroke-width="1.1"/>
+</svg>

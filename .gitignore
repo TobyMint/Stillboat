@@ -1,0 +1,25 @@
+# Rust / Windows build outputs
+/target/
+*.exe
+*.pdb
+*.obj
+*.ilk
+*.zip
+*.log
+
+# Local profiles and recovery files
+/StillboatData/
+journal.json
+journal.tmp
+previous.json
+unreadable-*.json
+.env
+.env.*
+
+# Editors and OS metadata
+/.idea/
+/.vs/
+/.vscode/
+Thumbs.db
+Desktop.ini
+.DS_Store

@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="300" height="208" viewBox="0 0 120 83">
+<defs>
+<linearGradient id="glaze" x1="0.04" x2="0.95" y1="0" y2="0.22">
+<stop stop-color="#b26646"/><stop offset=".26" stop-color="#de9a68"/><stop offset=".68" stop-color="#b26646"/><stop offset="1" stop-color="#914b32"/></linearGradient>
+<linearGradient id="liquid" x1="0.2" x2="0.38" y1="0" y2="1"><stop stop-color="#b94d11"/><stop offset="1" stop-color="#ef9f37"/></linearGradient>
+<linearGradient id="rim" x1=".2" x2="0" y1="1" y2=".04"><stop stop-color="#de9a68"/><stop offset="1" stop-color="#914b32"/></linearGradient>
+<radialGradient id="shade"><stop stop-color="#564424" stop-opacity=".24"/><stop offset="1" stop-color="#866644" stop-opacity="0"/></radialGradient>
+</defs>
+<ellipse cx="62" cy="70" rx="51" ry="8" fill="url(#shade)"/>
+<ellipse cx="60" cy="69" rx="29" ry="3.5" fill="#503724" opacity=".12"/>
+<path d="M40 61L41 68Q59 74 79 68L80 61Z" fill="url(#glaze)" stroke="#753d2f" stroke-width="1.2"/>
+<path d="M17 29 Q22 66 60 66 Q98 66 103 29" fill="url(#glaze)" stroke="#753d2f" stroke-width="1.45"/>
+<path d="M25 39Q28 52 45 59" fill="none" stroke="#fff9eb" stroke-linecap="round" stroke-width="3.5" opacity=".41"/>
+<path d="M92 45Q85 61 60 64 Q92 63 99 37Z" fill="#753d2f" opacity=".3"/>
+<ellipse cx="60" cy="28" rx="43.2" ry="13.2" fill="url(#rim)" stroke="#753d2f" stroke-width="1.5"/>
+<ellipse cx="60" cy="28" rx="41.5" ry="11.9" fill="none" stroke="#fffbed" stroke-width="1.75" opacity=".86"/>
+<ellipse cx="60" cy="30.5" rx="38" ry="9.1" fill="url(#liquid)" stroke="#753d2f" stroke-opacity=".53" stroke-width=".9"/>
+<path d="M30 32Q44 39 67 36.5" fill="none" stroke="#fffbe9" stroke-linecap="round" stroke-width="1.8" opacity=".78"/>
+<path d="M72 24Q86 25 91 29" fill="none" stroke="#fffae7" stroke-linecap="round" stroke-width="1.25" opacity=".75"/>
+<path d="M50 32Q57 24 69 26 Q66 32 50 32Z" fill="#80381b"/><path d="M48 32L66 27" stroke="#f1e4a8" stroke-width=".9" opacity=".8"/><path d="M75 33Q81 31 85 34Q79 36 75 33Z" fill="#80381b"/>
+<path d="M24 45 Q62 65 97 44 M32 54Q61 70 89 53" fill="none" stroke="#ebbd86" stroke-width="1.45" opacity=".85"/>
+</svg>

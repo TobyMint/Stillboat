@@ -1,0 +1,11 @@
+# 归舟的图像素材
+
+[山水插画原图](river.png) 由内置 ImageGen 工具为本项目生成，未使用外部照片或参考图。应用从可执行文件中载入原图，并根据窗口尺寸等比显示。
+
+应用图标 [mark.svg](mark.svg) 和 [绿茶](green.svg)、[红茶](black.svg)、[白水](water.svg) 插图为手写矢量图。[stillboat.ico](stillboat.ico) 是从图标 SVG 渲染出的多分辨率 Windows 图标。
+
+## 山水插画生成提示词
+
+```text
+Use case: illustration-story. Asset type: full-bleed vertical art for the cover of a beautifully crafted Chinese desktop focus companion. Create one exquisite, quiet Chinese ink and lightly colored mineral watercolor painting on warm ivory xuan paper, a portrait 2:3 composition. Absolutely no letters, text, calligraphy, seals, signature, logos, borders, margins, UI or frame. Mood of solitary, unhurried purpose. Scene: an early morning in Jiangnan. A single elegant small dark wooden Chinese sampan with a tiny lone seated figure under a straw hat, a warm vermilion scarf, and an arched woven canopy, gliding on a pale, mirror-like river slightly right of center at 70% height. It's the only boat. Paint its dark brush-stroke reflection and concentric trailing ripples as delicately broken lines. An atmospheric valley opens behind it, with a few tiny flying birds, pine-covered rocky peaks staggered in many receding washes of smoky blue malachite, deep jade and muted grey sage. Dramatic dark ink cliff with exquisitely textured gnarled windswept Chinese pine boughs enters from the LEFT edge at mid-height, offset by pale layered mountains at right. The atmosphere is luminous, tranquil, fresh, mist drifting between peaks. One sharply defined small round muted persimmon-red sun at x=66%, y=26%, diameter about 11% of width, in generous luminous blank mist. Top left quarter is almost empty pale cream paper sky for breathing space. Bottom 15% tranquil open mist-colored pale jade water, a few fine horizontal strokes, with a tuft of delicate reed silhouettes from the extreme lower right corner. Clear tonal variety, detailed ink texture, dry brush ink speckles and subtle paper grain, contemporary collectible East Asian art print with traditional Song landscape brushcraft, asymmetrical and refined. Keep negative spaces really open. No photos, no generic glossy digital painting, no gradient bands, no buildings, no typographic elements, no flat vector.
+```
