@@ -1,6 +1,6 @@
 [package]
 name = "stillboat"
-version = "1.0.1"
+version = "1.0.2"
 edition = "2024"
 description = "归舟 · Windows 上的专注与茶歇"
 publish = false
@@ -23,6 +23,7 @@ unicode-segmentation = "1"
 
 [features]
 ui-tests = ["gpui/test-support"]
+native-popup-tests = ["ui-tests", "gpui_platform_windows/test-support"]
 
 [build-dependencies]
 embed-resource = "3"

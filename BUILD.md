@@ -28,6 +28,14 @@ cargo clippy --locked --features ui-tests --all-targets -- -D warnings
 cargo test --locked native_tray_registration_hide_and_recovery -- --ignored
 ```
 
+在有 Direct3D 11 的 Windows 桌面环境中，可用以下命令检查首次提醒、重复显示和浮窗高度切换。测试把独立的测试浮窗放在桌面范围以外，只读取测试程序自己渲染的画面。无需点击窗口或退出日常使用的归舟。
+
+```powershell
+cargo test --locked --features native-popup-tests first_popup_renders_without_input -- --ignored --nocapture --test-threads=1
+```
+
+如需保留渲染结果，可以把 `STILLBOAT_TEST_FRAMES` 指向一个空文件夹。测试会将四张 PNG 写入该目录。
+
 ## 生成单文件发行版
 
 ```powershell

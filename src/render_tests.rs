@@ -200,10 +200,87 @@ fn all_panes_and_session_lifecycle() {
 }
 
 #[test]
+fn first_popup_frame_during_a_main_window_update_contains_the_actions() {
+    let (mut app, mut win, dir) = rig("popup-first-frame");
+    let main = win.handle();
+    let state = win.read(|h, _| h.bubble_state.clone());
+    let mut popup = app.open_window(|w, cx| Bubble::new(main, state, w, cx));
+    popup.simulate_resize(size(px(354.), px(136.)));
+    let scale = popup.update(|_, w, cx| {
+        w.bounds_changed(cx);
+        assert_eq!(w.viewport_size(), size(px(354.), px(136.)));
+        w.scale_factor()
+    });
+    let handle = popup.handle();
+    // SetWindowPos can synchronously ask GPUI to draw before Home::act returns.
+    // Recreate that ordering, with no mouse, keyboard or later timer tick.
+    let frames = win.update(|home, w, cx| {
+        home.act(Command::Preview, w, cx);
+        cx.update_window(handle.into(), |_, popup_window, app| {
+            popup_window.refresh();
+            popup_window.draw(app).clear(app);
+            popup_window.painted_quads()
+        })
+        .unwrap()
+    });
+    let primary = gpui::Background::from(gpui::rgb(design::TEAL));
+    let other = gpui::Background::from(gpui::rgb(design::PALE));
+    // GPUI breaks a rounded button into multiple quads. Check the actual
+    // painted area at each button's centre, not the number of primitives.
+    for (x, color) in [(65., primary), (177., other), (289., other)] {
+        let centre = gpui::point(
+            gpui::ScaledPixels(x * scale),
+            gpui::ScaledPixels(105. * scale),
+        );
+        assert!(
+            frames
+                .iter()
+                .any(|q| q.background == color && q.bounds.contains(&centre)),
+            "first frame missing an action at {centre:?}, got {} quads",
+            frames.len()
+        );
+    }
+    fs::remove_dir(dir).unwrap();
+}
+
+#[test]
+fn popup_resynchronizes_a_stale_viewport_on_show_and_height_change() {
+    let (mut app, mut win, dir) = rig("popup-resize");
+    let root = win.handle();
+    let state = win.read(|h, _| h.bubble_state.clone());
+    let mut popup = app.open_window(|w, cx| Bubble::new(root, state, w, cx));
+    for (scale, width, height, cmd) in [
+        (1.25, 340., 129., Command::Preview),
+        (1.25, 340., 83., Command::Dismiss),
+        (1.0, 338., 128., Command::Preview),
+        (1.5, 340., 83., Command::Dismiss),
+    ] {
+        popup.simulate_scale_factor_change(scale);
+        // TestApp reproduces the WM_SIZE re-entry: platform bounds are current,
+        // while GPUI's cached viewport can still have the previous dimensions.
+        popup.simulate_resize(size(px(width), px(height)));
+        action(&mut win, cmd);
+        popup.draw();
+        popup.update(|_, w, _| {
+            assert_eq!(w.bounds().size, size(px(width), px(height)));
+            assert_eq!(w.viewport_size(), w.bounds().size);
+            assert_eq!(w.scale_factor(), scale);
+            let primary = gpui::Background::from(gpui::rgb(design::TEAL));
+            assert_eq!(
+                w.painted_quads().iter().any(|q| q.background == primary),
+                cmd == Command::Preview
+            );
+        });
+    }
+    fs::remove_dir(dir).unwrap();
+}
+
+#[test]
 fn shared_mini_window_and_notices() {
     let (mut app, mut win, dir) = rig("bubble");
     let root = win.handle();
-    let mut bubble = app.open_window(|w, cx| Bubble::new(root, w, cx));
+    let state = win.read(|h, _| h.bubble_state.clone());
+    let mut bubble = app.open_window(|w, cx| Bubble::new(root, state, w, cx));
     bubble.simulate_resize(size(px(354.), px(90.)));
     action(&mut win, Command::Start);
     bubble.draw();
@@ -225,6 +302,7 @@ fn shared_mini_window_and_notices() {
         let s = home.book.active.as_mut().unwrap();
         s.add_note("交材料", true);
         s.phase_since = s.cursor - 305;
+        home.update_bubble(now(), cx);
         cx.notify();
     });
     win.draw();
@@ -232,12 +310,14 @@ fn shared_mini_window_and_notices() {
     action(&mut win, Command::Resume(false));
     win.update(|home, _, cx| {
         home.goal_prompt = true;
+        home.update_bubble(now(), cx);
         cx.notify();
     });
     bubble.draw();
     win.update(|home, _, cx| {
         home.goal_prompt = false;
         home.book.active.as_mut().unwrap().phase = Phase::Idle;
+        home.update_bubble(now(), cx);
         cx.notify();
     });
     win.draw();
@@ -246,6 +326,7 @@ fn shared_mini_window_and_notices() {
         let s = home.book.active.as_mut().unwrap();
         s.phase = Phase::Brew { seconds: 30 };
         s.phase_since = s.cursor - 40;
+        home.update_bubble(now(), cx);
         cx.notify();
     });
     win.draw();
@@ -281,7 +362,8 @@ fn small_and_large_layout_long_unicode() {
 fn nudge_is_advisory_and_keeps_window_information_out_of_the_book() {
     let (mut app, mut win, dir) = rig("advisory");
     let root = win.handle();
-    let mut popup = app.open_window(|w, cx| Bubble::new(root, w, cx));
+    let state = win.read(|h, _| h.bubble_state.clone());
+    let mut popup = app.open_window(|w, cx| Bubble::new(root, state, w, cx));
     popup.simulate_resize(size(px(354.), px(136.)));
     win.update(|h, w, cx| h.draft("写一个测试", w, cx));
     action(&mut win, Command::Start);
@@ -308,6 +390,7 @@ fn nudge_is_advisory_and_keeps_window_information_out_of_the_book() {
     };
     win.update(|h, _, cx| {
         alert(h);
+        h.update_bubble(now(), cx);
         cx.notify();
     });
     win.draw();
@@ -316,6 +399,7 @@ fn nudge_is_advisory_and_keeps_window_information_out_of_the_book() {
     assert_eq!(win.read(|h, _| h.book.learning.feedback), 0);
     win.update(|h, _, cx| {
         alert(h);
+        h.update_bubble(now(), cx);
         cx.notify();
     });
     win.draw();

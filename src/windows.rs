@@ -124,6 +124,10 @@ impl Handle {
             let y = if place { area.top + dp(28) } else { r.top };
             let x = x.max(area.left).min((area.right - width).max(area.left));
             let y = y.max(area.top).min((area.bottom - height).max(area.top));
+            // Exercise real WM_SIZE / WM_SHOWWINDOW with a test surface entirely
+            // outside the virtual desktop. No top-level test UI is shown to users.
+            #[cfg(all(test, feature = "native-popup-tests"))]
+            let x = x.min(GetSystemMetrics(SM_XVIRTUALSCREEN) - width - dp(256));
             SetWindowPos(
                 self.raw(),
                 HWND_TOPMOST,

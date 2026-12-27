@@ -4,6 +4,8 @@ mod attention;
 mod bubble;
 mod design;
 mod input;
+#[cfg(all(test, feature = "native-popup-tests"))]
+mod native_popup_tests;
 mod pages;
 #[cfg(all(test, feature = "ui-tests"))]
 mod render_tests;
@@ -13,7 +15,7 @@ mod view;
 mod windows;
 
 use attention::Coach;
-use bubble::Bubble;
+use bubble::{Bubble, BubbleState};
 use chrono::NaiveDate;
 use gpui::{
     App, Application, Context, Entity, FocusHandle, Focusable, KeyDownEvent, TitlebarOptions,
@@ -116,6 +118,7 @@ struct Home {
     store: Store,
     bridge: Bridge,
     bubble: Handle,
+    bubble_state: Entity<BubbleState>,
     coach: Coach,
     page: Page,
     dialog: Option<Dialog>,
@@ -179,6 +182,7 @@ impl Home {
             store,
             bridge,
             bubble: Handle::default(),
+            bubble_state: cx.new(|_| BubbleState::default()),
             coach: Coach::default(),
             page: Page::Home,
             dialog: None,
@@ -411,40 +415,30 @@ impl Home {
         self.page = Page::Home;
         self.compact = true;
         self.bridge.main.minimize();
-        self.show_bubble();
     }
-    fn tall(&self) -> bool {
-        self.preview
-            || self.coach.pending.is_some()
-            || self.goal_prompt
-            || self
-                .book
-                .active
-                .as_ref()
-                .is_some_and(|s| s.phase == Phase::Idle || s.ready() || s.aside_due())
-    }
-    fn show_bubble(&mut self) {
-        if !self.bubble.exists() {
-            return;
-        }
-        let tall = self.tall();
-        if !self.bubble.visible() || tall != self.popup_tall {
-            self.bubble.popup(self.bridge.main, tall, !self.placed);
-            self.popup_tall = tall;
-            self.placed = true;
-        }
-    }
-    fn update_bubble(&mut self, t: Sec) {
+    fn update_bubble(&mut self, t: Sec, cx: &mut Context<Self>) {
         if self.compact && self.bridge.main.visible() {
             self.compact = false;
             self.popup_until = 0;
         }
+        // Publish the complete frame before SetWindowPos. Windows can call back
+        // into GPUI to paint while the main window is still leased for update.
+        let next = BubbleState::capture(self);
+        let tall = next.tall();
+        if self.bubble_state.read(cx) != &next {
+            self.bubble_state.update(cx, |state, cx| {
+                *state = next;
+                cx.notify();
+            });
+        }
         let notice_visible =
             self.bridge.main.foreground() && self.page == Page::Home && self.dialog.is_none();
-        if self.compact
-            || (self.popup_until > t && self.tall() && (!notice_visible || self.preview))
-        {
-            self.show_bubble();
+        if self.compact || (self.popup_until > t && tall && (!notice_visible || self.preview)) {
+            if self.bubble.exists() && (!self.bubble.visible() || tall != self.popup_tall) {
+                self.bubble.popup(self.bridge.main, tall, !self.placed);
+                self.popup_tall = tall;
+                self.placed = true;
+            }
         } else if self.bubble.visible() {
             self.bubble.hide();
         }
@@ -574,7 +568,7 @@ impl Home {
         }
         let t = now();
         if self.compact && self.bridge.main.visible() {
-            self.update_bubble(t);
+            self.update_bubble(t, cx);
             cx.notify();
         }
         if self.last_tick == t {
@@ -589,7 +583,7 @@ impl Home {
             self.goal_prompt = false;
         }
         let event = self.update_session(t, true);
-        self.update_bubble(t);
+        self.update_bubble(t, cx);
         if self
             .book
             .active
@@ -937,7 +931,7 @@ impl Home {
             self.save(both, cx);
             self.tip();
         }
-        self.update_bubble(t);
+        self.update_bubble(t, cx);
         cx.notify();
     }
 
@@ -984,6 +978,26 @@ impl Home {
         self.act(cmd, w, cx);
     }
 }
+fn popup_options(cx: &App) -> WindowOptions {
+    WindowOptions {
+        window_bounds: Some(WindowBounds::centered(
+            None,
+            size(px(windows::FLOAT_W as f32), px(windows::FLOAT_H as f32)),
+            cx,
+        )),
+        kind: WindowKind::PopUp,
+        show: false,
+        focus: false,
+        is_resizable: false,
+        is_minimizable: false,
+        titlebar: Some(TitlebarOptions {
+            title: Some("归舟 · 浮窗".into()),
+            appears_transparent: true,
+            ..Default::default()
+        }),
+        ..Default::default()
+    }
+}
 fn run() -> anyhow::Result<()> {
     let Some(_instance) = windows::Instance::acquire()? else {
         return Ok(());
@@ -1026,30 +1040,13 @@ fn run() -> anyhow::Result<()> {
                         return;
                     }
                 };
-                let bounds = cx.update(|cx| {
-                    WindowBounds::centered(
-                        None,
-                        size(px(windows::FLOAT_W as f32), px(windows::FLOAT_H as f32)),
-                        cx,
-                    )
+                let Ok(state) = cx.update(|cx| main.read(cx).map(|home| home.bubble_state.clone()))
+                else {
+                    return;
+                };
+                let popup = cx.open_window(cx.update(|cx| popup_options(cx)), move |w, cx| {
+                    cx.new(|cx| Bubble::new(main, state, w, cx))
                 });
-                let popup = cx.open_window(
-                    WindowOptions {
-                        window_bounds: Some(bounds),
-                        kind: WindowKind::PopUp,
-                        show: false,
-                        focus: false,
-                        is_resizable: false,
-                        is_minimizable: false,
-                        titlebar: Some(TitlebarOptions {
-                            title: Some("归舟 · 浮窗".into()),
-                            appears_transparent: true,
-                            ..Default::default()
-                        }),
-                        ..Default::default()
-                    },
-                    move |w, cx| cx.new(|cx| Bubble::new(main, w, cx)),
-                );
                 let popup = popup.await;
                 cx.update(|cx| {
                     if let Ok(b) = popup {
