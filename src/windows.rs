@@ -376,16 +376,49 @@ impl Bridge {
             hIcon: icon,
             ..Default::default()
         };
+        // The optional Explorer integration test uses a real but hidden icon.
+        #[cfg(test)]
+        {
+            data.uFlags |= NIF_STATE;
+            data.dwStateMask = NIS_HIDDEN;
+            data.dwState = NIS_HIDDEN;
+            if data.hIcon.is_null() {
+                data.hIcon = unsafe { LoadIconW(null_mut(), IDI_APPLICATION) };
+            }
+        }
         for (out, unit) in data.szTip.iter_mut().take(127).zip(label.encode_utf16()) {
             *out = unit;
         }
         data
     }
-    pub fn install_tray(&mut self) {
-        self.tray = self.hooked
-            && unsafe {
-                Shell_NotifyIconW(NIM_ADD, &self.data("归舟 · 单击展开，右键查看操作")) != 0
-            };
+    fn install_tray(&mut self) {
+        if !self.hooked {
+            self.tray = false;
+            return;
+        }
+        // Explorer may have restarted since the previous successful registration.
+        // Verify that the current shell has our icon before hiding the last window.
+        let data = self.data("归舟 · 单击展开，右键保存并退出");
+        self.tray = unsafe {
+            Shell_NotifyIconW(NIM_MODIFY, &data) != 0 || Shell_NotifyIconW(NIM_ADD, &data) != 0
+        };
+    }
+    pub fn park(&mut self) {
+        self.install_tray();
+        if self.tray {
+            self.main.hide();
+        } else {
+            self.main.minimize();
+        }
+    }
+    pub fn recover_tray(&mut self) {
+        self.install_tray();
+        if !self.tray && self.main.exists() && unsafe { IsWindowVisible(self.main.raw()) == 0 } {
+            // Leave a taskbar entry if Explorer could not recreate our icon.
+            unsafe {
+                ShowWindow(self.main.raw(), SW_SHOWMINNOACTIVE);
+            }
+        }
     }
     pub fn tip(&self, title: &str) {
         if self.tray {
@@ -463,5 +496,61 @@ impl Drop for Bridge {
                 RemoveWindowSubclass(self.main.raw(), Some(window_proc), SUBCLASS);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    #[ignore = "requires Windows Explorer in an interactive session"]
+    fn native_tray_registration_hide_and_recovery() {
+        // No GPUI instance, hotkey, input injection or user data. The zero-size
+        // tool window belongs to this test thread and can never take focus.
+        struct TestWindow(HWND);
+        impl Drop for TestWindow {
+            fn drop(&mut self) {
+                unsafe {
+                    DestroyWindow(self.0);
+                }
+            }
+        }
+        let window = TestWindow(unsafe {
+            CreateWindowExW(
+                WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
+                wide("STATIC").as_ptr(),
+                wide("Stillboat tray test").as_ptr(),
+                WS_POPUP,
+                0,
+                0,
+                0,
+                0,
+                null_mut(),
+                null_mut(),
+                GetModuleHandleW(null()),
+                null(),
+            )
+        });
+        let main = Handle(window.0 as isize);
+        assert!(main.exists());
+        let mut bridge = Bridge::attach(main, false);
+        assert!(bridge.tray);
+        assert!(!bridge.hotkey);
+        unsafe {
+            ShowWindow(window.0, SW_SHOWNA);
+        }
+        assert!(main.visible());
+        bridge.park();
+        assert!(!main.visible() && !main.minimized());
+        let data = bridge.data("Stillboat integration test");
+        assert_ne!(data.dwState & NIS_HIDDEN, 0);
+        // Model Explorer discarding the icon while the app is in the tray.
+        assert_ne!(unsafe { Shell_NotifyIconW(NIM_DELETE, &data) }, 0);
+        bridge.recover_tray();
+        assert!(bridge.tray);
+        assert_ne!(unsafe { Shell_NotifyIconW(NIM_MODIFY, &data) }, 0);
+        drop(bridge);
+        assert_eq!(unsafe { Shell_NotifyIconW(NIM_MODIFY, &data) }, 0);
     }
 }

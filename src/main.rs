@@ -68,7 +68,6 @@ enum Command {
     Accept,
     Minimize,
     Zoom,
-    Close,
     Quit,
     Tray,
     Expand,
@@ -82,6 +81,7 @@ enum Command {
     AutoIdle(Sec),
     Sound,
     Shortcut,
+    ToggleCloseToTray,
     AutoFloat,
     ShowTask,
     Recipe(Tea, usize, Sec),
@@ -158,7 +158,7 @@ impl Home {
         }
         let weak = cx.weak_entity();
         w.on_window_should_close(cx, move |w, cx| {
-            let _ = weak.update(cx, |home, cx| home.act(Command::Close, w, cx));
+            let _ = weak.update(cx, |home, cx| home.act(home.close_command(), w, cx));
             false
         });
         cx.spawn_in(w, async move |this, cx| {
@@ -382,6 +382,17 @@ impl Home {
             self.focus.focus(w, cx);
         }
     }
+    // Both the custom title bar and WM_CLOSE must honour the same preference.
+    // An explicit tray-menu quit bypasses this policy.
+    fn close_command(&self) -> Command {
+        if self.book.prefs.close_to_tray {
+            Command::Tray
+        } else if self.book.active.is_some() {
+            Command::Open(Dialog::Exit)
+        } else {
+            Command::Quit
+        }
+    }
     fn expand(&mut self) {
         self.compact = false;
         self.popup_until = 0;
@@ -537,7 +548,7 @@ impl Home {
                 },
                 Signal::Quit => Command::Quit,
                 Signal::TrayReset => {
-                    self.bridge.install_tray();
+                    self.bridge.recover_tray();
                     continue;
                 }
                 Signal::Menu => {
@@ -635,8 +646,7 @@ impl Home {
             }
             Minimize => w.minimize_window(),
             Zoom => self.bridge.main.zoom(),
-            Close if self.book.active.is_some() => self.open(Dialog::Exit, w, cx),
-            Close | Quit => {
+            Quit => {
                 self.save(false, cx);
                 if self.save_error {
                     self.expand();
@@ -648,18 +658,24 @@ impl Home {
                 return;
             }
             Tray => {
-                self.dialog = None;
+                // Closing the window should not discard a half-written note.
+                if self.dialog == Some(Dialog::Exit) {
+                    self.dialog = None;
+                }
                 self.compact = false;
                 self.return_compact = false;
                 self.popup_until = 0;
                 self.preview = false;
                 self.bubble.hide();
-                if self.bridge.tray {
-                    self.bridge.main.hide();
+                self.save(false, cx);
+                if self.save_error {
+                    self.expand();
                 } else {
-                    self.bridge.main.minimize();
+                    self.bridge.park();
+                    self.tip();
                 }
-                persist = true;
+                cx.notify();
+                return;
             }
             Expand => {
                 self.preview = false;
@@ -753,6 +769,10 @@ impl Home {
             Shortcut => {
                 self.book.prefs.hotkey = !self.book.prefs.hotkey;
                 self.bridge.toggle_key(self.book.prefs.hotkey);
+                persist = true;
+            }
+            ToggleCloseToTray => {
+                self.book.prefs.close_to_tray = !self.book.prefs.close_to_tray;
                 persist = true;
             }
             AutoFloat => {

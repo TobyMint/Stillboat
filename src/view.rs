@@ -208,7 +208,15 @@ impl Home {
                 Command::Zoom,
                 if max { "restore" } else { "maximize" },
             ))
-            .child(b.glyph("关闭", Command::Close, "close"))
+            .child(b.glyph(
+                if self.book.prefs.close_to_tray {
+                    "收进托盘"
+                } else {
+                    "关闭"
+                },
+                self.close_command(),
+                "close",
+            ))
     }
 
     fn start_view(&self, b: &Bus, small: bool, w: &Window, cx: &Context<Self>) -> Div {

@@ -25,6 +25,88 @@ fn update_field(win: &mut TestAppWindow<Home>, title: &str) {
     win.update(|home, w, cx| home.input(title, "内容", w, cx));
     win.draw();
 }
+
+#[test]
+fn close_defaults_to_tray_and_preserves_the_live_session_and_note() {
+    let (_app, mut win, dir) = rig("tray");
+    let close = |win: &mut TestAppWindow<Home>| {
+        let cmd = win.read(|home, _| home.close_command());
+        assert_eq!(cmd, Command::Tray);
+        action(win, cmd);
+    };
+    win.update(|h, w, cx| h.draft("核对结果", w, cx));
+    close(&mut win);
+    win.read(|h, _| {
+        assert_eq!(h.dialog, None);
+        assert_eq!(h.store.load().unwrap().0.draft, "核对结果");
+    });
+    action(&mut win, Command::Expand);
+    action(&mut win, Command::Start);
+    close(&mut win);
+    win.update(|h, _, _| {
+        assert_eq!(h.dialog, None);
+        let state = h.book.active.as_mut().unwrap();
+        assert_eq!(state.phase, Phase::Work);
+        // Model five elapsed seconds with no interaction in the hidden window.
+        state.cursor -= 5;
+        state.started -= 5;
+        state.phase_since -= 5;
+        let before = state.work();
+        h.update_session(now(), false);
+        assert!(h.book.active.as_ref().unwrap().work() >= before + 5);
+    });
+    action(&mut win, Command::Expand);
+    action(&mut win, Command::Brew);
+    close(&mut win);
+    win.read(|h, _| {
+        assert!(matches!(
+            h.book.active.as_ref().unwrap().phase,
+            Phase::Brew { .. }
+        ))
+    });
+    action(&mut win, Command::Expand);
+    action(&mut win, Command::Pour);
+    action(&mut win, Command::Open(Dialog::Idea));
+    update_field(&mut win, "还没写完的念头");
+    close(&mut win);
+    action(&mut win, Command::Expand);
+    win.read(|home, cx| {
+        assert_eq!(home.dialog, Some(Dialog::Idea));
+        assert_eq!(home.edit.read(cx).input(), "还没写完的念头");
+        assert_eq!(home.book.active.as_ref().unwrap().cycle, 1);
+        assert!(!home.save_error);
+    });
+    action(&mut win, Command::Back);
+    action(&mut win, Command::Leave);
+    close(&mut win);
+    win.read(|h, _| assert_eq!(h.book.active.as_ref().unwrap().phase, Phase::Away));
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn changing_the_close_preference_persists_and_restores_the_old_behavior() {
+    let (_app, mut win, dir) = rig("close_setting");
+    action(&mut win, Command::Page(Page::Settings(2)));
+    action(&mut win, Command::ToggleCloseToTray);
+    win.read(|h, _| {
+        assert!(!h.store.load().unwrap().0.prefs.close_to_tray);
+        assert_eq!(h.close_command(), Command::Quit);
+    });
+    action(&mut win, Command::Back);
+    action(&mut win, Command::Start);
+    let close = win.read(|h, _| h.close_command());
+    assert_eq!(close, Command::Open(Dialog::Exit));
+    action(&mut win, close);
+    assert_eq!(win.read(|h, _| h.dialog), Some(Dialog::Exit));
+    action(&mut win, Command::Tray);
+    assert_eq!(win.read(|h, _| h.dialog), None);
+    action(&mut win, Command::Expand);
+    action(&mut win, Command::ToggleCloseToTray);
+    assert!(win.read(|h, _| h.store.load().unwrap().0.prefs.close_to_tray));
+    assert_eq!(win.read(|h, _| h.close_command()), Command::Tray);
+    fs::remove_dir_all(dir).unwrap();
+}
+
 #[test]
 fn all_panes_and_session_lifecycle() {
     let (_app, mut win, dir) = rig("panes");

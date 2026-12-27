@@ -1,6 +1,6 @@
 [package]
 name = "stillboat"
-version = "1.0.0"
+version = "1.0.1"
 edition = "2024"
 description = "归舟 · Windows 上的专注与茶歇"
 publish = false

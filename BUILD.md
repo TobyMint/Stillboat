@@ -20,7 +20,13 @@ cargo clippy --locked --features ui-tests --all-targets -- -D warnings
 
 使用 `STILLBOAT_HOME` 可指定独立数据目录。开发版额外支持用 `STILLBOAT_FIXTURE` 提供模拟窗口标题。打包的发行版没有这个模拟分支。应用同一 Windows 会话只运行一份，开发前请先保存并退出已有实例。
 
-`ui-tests` 启用 GPUI 的内存测试平台，测试过程不打开原生窗口、不注册热键，不会获取用户的前台标题或输入内容。它可以检查页面渲染和状态切换，无法覆盖 Windows 托盘、系统快捷键冲突、DPI 变化时真实显卡表现或前台窗口权限差异。
+`ui-tests` 启用 GPUI 的内存测试平台。常规测试不打开原生窗口、不注册热键，也不获取用户的前台标题或输入内容。它可以检查页面渲染、状态切换、关闭偏好和旧配置迁移。
+
+带桌面环境的 Windows 上还可以单独运行原生托盘测试。它使用一个不获取焦点的零尺寸测试窗口和一个隐藏图标，检查图标注册、窗口收起、丢失图标后的恢复和退出清理。它不点击用户的托盘菜单，也不重启资源管理器。
+
+```powershell
+cargo test --locked native_tray_registration_hide_and_recovery -- --ignored
+```
 
 ## 生成单文件发行版
 

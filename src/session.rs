@@ -100,6 +100,7 @@ pub struct Prefs {
     pub idle_after: Sec,
     pub sound: bool,
     pub hotkey: bool,
+    pub close_to_tray: bool,
     pub auto_float: bool,
     pub show_task: bool,
 }
@@ -115,6 +116,7 @@ impl Default for Prefs {
             idle_after: 180,
             sound: false,
             hotkey: true,
+            close_to_tray: true,
             auto_float: false,
             show_task: true,
         }
@@ -583,6 +585,17 @@ impl Book {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn old_profiles_get_the_new_tray_default_without_changing_existing_settings() {
+        assert!(Prefs::default().close_to_tray);
+        let legacy = r#"{"prefs":{"minutes":45,"tea":"Black","hotkey":false,"watch":false},"draft":"这轮继续做"}"#;
+        let book: Book = serde_json::from_str(legacy).unwrap();
+        assert!(book.prefs.close_to_tray);
+        assert_eq!(book.prefs.minutes, 45);
+        assert_eq!(book.prefs.tea, Tea::Black);
+        assert!(!book.prefs.hotkey && !book.prefs.watch);
+        assert_eq!(book.draft, "这轮继续做");
+    }
     fn step(s: &mut Session, seconds: Sec) {
         for _ in 0..seconds {
             s.tick(s.cursor + 1, 0, 0);

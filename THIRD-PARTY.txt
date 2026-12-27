@@ -1,4 +1,4 @@
-Stillboat 1.0.0  /  归舟
+Stillboat 1.0.1  /  归舟
 Windows build and its Rust dependencies
 The text field adapts examples/input.rs, gpui 0.3.0, Zed Industries, Inc.
 SPDX identifiers and notices below are from the upstream crate packages.

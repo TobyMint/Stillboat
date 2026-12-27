@@ -219,6 +219,10 @@ impl Home {
             }
             _ => {
                 body=body.child(col().gap(px(3.))
+                    .child(toggle(b,"关闭时收进托盘",
+                        if p.close_to_tray {"点 × 后继续计时。右键托盘图标可保存并退出。"}
+                        else {"专注中关闭会询问，空闲时关闭直接退出。"},
+                        Command::ToggleCloseToTray,p.close_to_tray))
                     .child(toggle(b,"开始后自动收进浮窗","把手头这件事留在屏幕一角，浮窗可拖动。",Command::AutoFloat,p.auto_float))
                     .child(toggle(b,"浮窗显示任务内容","共享屏幕时可以关闭。",Command::ShowTask,p.show_task))
                     .child(toggle(b,"全局快捷键",if p.hotkey&&!self.bridge.hotkey{"快捷键被占用，可用任务栏或托盘打开。"}else{"Ctrl + Alt + G    切换浮窗和主窗口"},Command::Shortcut,p.hotkey))
@@ -226,7 +230,7 @@ impl Home {
                     .child(row().justify_between().child(b.link("试听提示音",Command::PlaySound,"bell"))
                         .child(b.link("使用说明",Command::Open(Dialog::Guide),"info")))
                     .child(line())
-                    .child(row().justify_between().child(txt("归舟   ·   Stillboat    1.0.0",13.,MUTED))
+                    .child(row().justify_between().child(txt(concat!("归舟   ·   Stillboat    ",env!("CARGO_PKG_VERSION")),13.,MUTED))
                         .when(self.book.active.is_none(),|e|e.child(b.link("清除历史",Command::Open(Dialog::Clear),"trash")))
                         .when(self.book.active.is_some(),|e|e.child(txt("收工后可以清除历史",12.,MUTED))))
                     .child(txt("任务、念头和历史以本地明文保存，不上传。退出时保存进度，再打开时会等待你确认继续。",12.,MUTED));
