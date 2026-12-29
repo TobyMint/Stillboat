@@ -8,6 +8,9 @@ use gpui::{Context, prelude::*, *};
 enum Mode {
     #[default]
     Inactive,
+    Devices {
+        enabled: bool,
+    },
     Work,
     Brewing,
     Paused,
@@ -60,6 +63,45 @@ impl BubbleState {
             }
         } else {
             (Mode::Inactive, "归舟".into())
+        };
+        if home.stats.mini
+            && matches!(
+                mode,
+                Mode::Inactive | Mode::Work | Mode::Brewing | Mode::Paused
+            )
+        {
+            let enabled = home.book.prefs.input.enabled && !home.meter.failed;
+            let [first, second] = home.float_numbers();
+            let title = if home.meter.failed {
+                "统计不可用 · 点右下角重试".into()
+            } else if !enabled {
+                "今日键鼠 · 已暂停".into()
+            } else {
+                format!(
+                    "今日键鼠  ·  {} 键/秒    {} 击/秒",
+                    home.meter.speed.keys, home.meter.speed.clicks
+                )
+                .into()
+            };
+            return Self {
+                title,
+                status: second.into(),
+                time: first.into(),
+                brew: None,
+                mode: Mode::Devices { enabled },
+            };
+        }
+        let status = if mode == Mode::Work
+            && let Some(log) = running.and_then(|s| s.input.as_ref())
+        {
+            let total = log.counts();
+            if !total.empty() {
+                format!("{} · {} 键", status, crate::metrics::short(total.keys)).into()
+            } else {
+                status
+            }
+        } else {
+            status
         };
         let seconds = running.map_or(0, |s| match s.phase {
             Phase::Brew { seconds } | Phase::Aside { seconds, .. } => seconds - s.current(),
@@ -150,6 +192,25 @@ impl Bubble {
         let mut actions = row().w_full().gap(px(7.)).mt(px(10.));
         match view.mode {
             Mode::Inactive => {}
+            Mode::Devices { enabled } => {
+                quick = quick
+                    .child(Self::quick(
+                        b,
+                        if enabled {
+                            "暂停统计"
+                        } else {
+                            "继续统计"
+                        },
+                        Command::Stats(StatsAction::Toggle),
+                        if enabled { "pause" } else { "play" },
+                    ))
+                    .child(Self::quick(
+                        b,
+                        "键鼠统计",
+                        Command::Stats(StatsAction::Open(crate::activity::Scope::All)),
+                        "bars",
+                    ));
+            }
             Mode::Work => {
                 if let Some((tea, round)) = view.brew {
                     quick = quick.child(Self::quick(
@@ -245,14 +306,31 @@ impl Bubble {
                             .flex_1()
                             .when(!tall, |e| {
                                 e.child(
-                                    txt(time.clone(), 21., TEAL)
-                                        .font_family(LATIN)
-                                        .font_weight(FontWeight::SEMIBOLD),
+                                    txt(
+                                        time.clone(),
+                                        if matches!(view.mode, Mode::Devices { .. }) {
+                                            16.
+                                        } else {
+                                            21.
+                                        },
+                                        TEAL,
+                                    )
+                                    .font_family(LATIN)
+                                    .font_weight(FontWeight::SEMIBOLD),
                                 )
                             })
                             .child(
-                                txt(view.status.clone(), 12., if tall { OCHRE } else { MUTED })
-                                    .whitespace_nowrap(),
+                                txt(
+                                    view.status.clone(),
+                                    if matches!(view.mode, Mode::Devices { .. }) {
+                                        15.
+                                    } else {
+                                        12.
+                                    },
+                                    if tall { OCHRE } else { MUTED },
+                                )
+                                .truncate()
+                                .min_w(px(0.)),
                             ),
                     )
                     .child(quick)

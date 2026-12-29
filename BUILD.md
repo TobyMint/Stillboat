@@ -15,7 +15,7 @@
 cargo run --locked
 cargo fmt -- --check
 cargo test --locked --features ui-tests
-cargo clippy --locked --features ui-tests --all-targets -- -D warnings
+cargo clippy --locked --all-features --all-targets -- -D warnings
 ```
 
 使用 `STILLBOAT_HOME` 可指定独立数据目录。开发版额外支持用 `STILLBOAT_FIXTURE` 提供模拟窗口标题。打包的发行版没有这个模拟分支。应用同一 Windows 会话只运行一份，开发前请先保存并退出已有实例。
@@ -34,7 +34,11 @@ cargo test --locked native_tray_registration_hide_and_recovery -- --ignored
 cargo test --locked --features native-popup-tests first_popup_renders_without_input -- --ignored --nocapture --test-threads=1
 ```
 
-如需保留渲染结果，可以把 `STILLBOAT_TEST_FRAMES` 指向一个空文件夹。测试会将四张 PNG 写入该目录。
+以下命令会一并执行托盘、Raw Input 注册与注销、原生浮窗、键鼠界面及常规回归测试。键鼠测试使用合成数据，独立的注册测试不读取桌面上的实际输入。如需保留渲染结果，可以把 `STILLBOAT_TEST_FRAMES` 指向一个空文件夹，测试会把不同窗口尺寸和统计页面的 PNG 写入该目录。
+
+```powershell
+cargo test --locked --features native-popup-tests -- --include-ignored --test-threads=1
+```
 
 ## 生成单文件发行版
 
@@ -55,6 +59,9 @@ Copy-Item -LiteralPath '.\target\x86_64-pc-windows-msvc\release\stillboat.exe' -
 | `src/session.rs` | 时间段记账、茶泡、临时事项、跨午夜合计、下次时长建议 |
 | `src/attention.rs` | 任务相关性、带衰减的反馈计数、随时间变化的走神迹象、返回窗口排序 |
 | `src/windows.rs` | 原生托盘、单实例、热键、空闲时长、前台应用和浮窗位置 |
+| `src/counter.rs`、`src/metrics.rs` | [Windows Raw Input](https://learn.microsoft.com/en-us/windows/win32/inputdev/about-raw-input)、速度、按日和专注分段汇总、回溯修正 |
+| `src/activity.rs`、`src/keystats_import.rs` | 统计范围、汇总、导出与 KeyStats Windows 数据导入 |
+| `src/dashboard.rs`、`src/keymap.rs`、`src/dashboard_frames.rs` | GPUI 统计图、键盘热图和合成数据渲染测试 |
 | `src/view.rs`、`src/pages.rs`、`src/bubble.rs`、`src/design.rs` | 主界面、回顾、设置、浮窗和通用控件 |
 | `src/input.rs` | 中文输入法、UTF-16 范围、选择、撤销、剪贴板与横向滚动 |
 | `src/store.rs` | 本机 JSON、落盘、同盘替换与备份恢复 |

@@ -1,5 +1,10 @@
-use crate::session::{Book, now};
+use crate::{
+    metrics::Sheet,
+    session::{Book, Session, now},
+};
 use anyhow::{Context, Result};
+use chrono::NaiveDate;
+use serde::{Deserialize, Serialize};
 use std::{
     fs::{self, File},
     io::Write,
@@ -13,6 +18,16 @@ use windows_sys::Win32::Storage::FileSystem::{
 #[derive(Clone, Debug)]
 pub struct Store {
     pub dir: PathBuf,
+}
+
+// Background updates touch only today's counters and the current session.
+// They replace, never add to, the last full save of the same revision.
+#[derive(Serialize, Deserialize)]
+struct Checkpoint {
+    revision: u64,
+    day: NaiveDate,
+    today: Option<Sheet>,
+    active: Option<Session>,
 }
 
 impl Store {
@@ -47,6 +62,27 @@ impl Store {
             }
             book
         };
+        if book.revision != 0 {
+            for file in ["live.json", "live-previous.json"] {
+                let Ok(data) = fs::read(self.dir.join(file)) else {
+                    continue;
+                };
+                let Ok(snapshot) = serde_json::from_slice::<Checkpoint>(&data) else {
+                    continue;
+                };
+                if snapshot.revision != book.revision
+                    || snapshot.active.as_ref().map(|s| s.started)
+                        != book.active.as_ref().map(|s| s.started)
+                {
+                    continue;
+                }
+                if let Some(today) = snapshot.today {
+                    book.inputs.insert(snapshot.day, today);
+                }
+                book.active = snapshot.active;
+                break;
+            }
+        }
         book.prefs.sanitize();
         if let Some(s) = &mut book.active {
             s.reopen(now());
@@ -55,15 +91,53 @@ impl Store {
     }
     pub fn write(&self, book: &Book) -> Result<()> {
         let bytes = serde_json::to_vec(book)?;
-        self.commit(&bytes)?;
+        self.commit(&bytes, false)
+    }
+    pub fn checkpoint(&self, book: &Book, day: NaiveDate) -> Result<()> {
+        anyhow::ensure!(book.revision > 0, "需要先保存完整记录");
+        let next = Checkpoint {
+            revision: book.revision,
+            day,
+            today: book.inputs.get(&day).cloned(),
+            active: book.active.clone(),
+        };
+        self.commit(&serde_json::to_vec(&next)?, true)
+    }
+    pub fn save_full(&self, book: &mut Book, erase: bool) -> Result<()> {
+        let before = book.revision;
+        book.revision = before.saturating_add(1);
+        let saved = if erase {
+            self.rewrite_both(book)
+        } else {
+            self.write(book)
+        };
+        if let Err(err) = saved {
+            book.revision = before;
+            return Err(err);
+        }
+        // The new revision already supersedes both snapshots. Remove the
+        // old copies too, so data the user explicitly cleared is not retained.
+        for file in ["live.json", "live-previous.json", "live.tmp"] {
+            if let Err(e) = fs::remove_file(self.dir.join(file))
+                && e.kind() != std::io::ErrorKind::NotFound
+                && erase
+            {
+                return Err(e.into());
+            }
+        }
         Ok(())
     }
     // Write a new file first, then exchange names on the same volume. A crash
     // between the two renames leaves either the current or the previous copy.
-    fn commit(&self, bytes: &[u8]) -> Result<()> {
-        let new = self.dir.join("journal.tmp");
-        let current = self.dir.join("journal.json");
-        let previous = self.dir.join("previous.json");
+    fn commit(&self, bytes: &[u8], partial: bool) -> Result<()> {
+        let (a, b, c) = if partial {
+            ("live.tmp", "live.json", "live-previous.json")
+        } else {
+            ("journal.tmp", "journal.json", "previous.json")
+        };
+        let new = self.dir.join(a);
+        let current = self.dir.join(b);
+        let previous = self.dir.join(c);
         let mut temp = File::create(&new)?;
         temp.write_all(bytes)?;
         temp.sync_all()?;
@@ -81,8 +155,8 @@ impl Store {
     }
     pub fn rewrite_both(&self, book: &Book) -> Result<()> {
         let bytes = serde_json::to_vec(book)?;
-        self.commit(&bytes)?;
-        self.commit(&bytes)
+        self.commit(&bytes, false)?;
+        self.commit(&bytes, false)
     }
 }
 
@@ -112,6 +186,55 @@ fn replace(from: &Path, to: &Path) -> Result<()> {
 mod tests {
     use super::*;
     use crate::session::Phase;
+    #[test]
+    fn periodic_checkpoint_replaces_totals_and_does_not_rewrite_history() {
+        let base = std::env::temp_dir().join(format!(
+            "stillboat-periodic-{}-{}",
+            std::process::id(),
+            now()
+        ));
+        fs::create_dir(&base).unwrap();
+        let store = Store { dir: base.clone() };
+        let mut b = Book::default();
+        let t = now();
+        let today = crate::session::date(t);
+        for days in 1..=365 {
+            b.inputs
+                .entry(today - chrono::Duration::days(days))
+                .or_default()
+                .total
+                .n
+                .keys = 1000;
+        }
+        b.start(t);
+        b.inputs.entry(today).or_default().total.n.keys = 12;
+        store.save_full(&mut b, false).unwrap();
+        let before = fs::read(base.join("journal.json")).unwrap();
+        b.inputs.get_mut(&today).unwrap().total.n.keys = 49;
+        b.active.as_mut().unwrap().tick(t + 10, 0, 0);
+        store.checkpoint(&b, today).unwrap();
+        let snapshot = fs::read(base.join("live.json")).unwrap();
+        assert!(snapshot.len() * 20 < before.len());
+        eprintln!(
+            "365-day journal {} bytes; checkpoint {} bytes",
+            before.len(),
+            snapshot.len()
+        );
+        assert_eq!(fs::read(base.join("journal.json")).unwrap(), before);
+        let recovered = store.load().unwrap().0;
+        assert_eq!(recovered.input_day(today).keys, 49);
+        assert_eq!(recovered.active.unwrap().work(), 10);
+        b.inputs.get_mut(&today).unwrap().total.n.keys = 80;
+        store.checkpoint(&b, today).unwrap();
+        fs::write(base.join("live.json"), b"{").unwrap();
+        assert_eq!(store.load().unwrap().0.input_day(today).keys, 49);
+        b.clear_inputs();
+        store.save_full(&mut b, true).unwrap();
+        assert!(!base.join("live-previous.json").exists());
+        fs::write(base.join("live.json"), snapshot).unwrap();
+        assert!(store.load().unwrap().0.inputs.is_empty());
+        fs::remove_dir_all(base).unwrap();
+    }
     #[test]
     fn interrupted_write_recovers_and_reset_overwrites_backup() {
         let base =

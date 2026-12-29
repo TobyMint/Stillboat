@@ -1,4 +1,5 @@
 use super::*;
+use crate::activity::Scope;
 use crate::design::*;
 use chrono::{Datelike, Weekday};
 use gpui::{Context, prelude::*, *};
@@ -79,6 +80,8 @@ pub fn tea_picker(bus: &Bus, tea: Tea, small: bool) -> Div {
 
 fn artwork(home: &Home, bus: &Bus, width: f32, compact: bool) -> Div {
     let day = home.book.day(date(now()));
+    let counters = home.book.input_day(date(now()));
+    let enabled = home.book.prefs.input.enabled && !home.meter.failed;
     let n = if day.focus >= 60 {
         format!("{}", day.focus / 60)
     } else if day.focus == 0 {
@@ -111,7 +114,7 @@ fn artwork(home: &Home, bus: &Bus, width: f32, compact: bool) -> Div {
                 .top_0()
                 .left_0()
                 .w_full()
-                .h(px(90.))
+                .h(px(67.))
                 .window_control_area(WindowControlArea::Drag),
         )
         .child(
@@ -124,6 +127,50 @@ fn artwork(home: &Home, bus: &Bus, width: f32, compact: bool) -> Div {
                 .child(img("mark.svg").size(px(36.)))
                 .child(heading("归舟", 25.)),
         )
+        .when(home.page == Page::Home && home.dialog.is_none(), |e| {
+            e.child(
+                bus.button("今日键鼠", Command::Stats(StatsAction::Open(Scope::All)))
+                    .absolute()
+                    .left(px(pad))
+                    .top(px(pad + 45.))
+                    .h(px(30.))
+                    .px(px(10.))
+                    .gap(px(7.))
+                    .bg(rgba(0xfffbefb5))
+                    .rounded_full()
+                    .hover(|s| s.bg(rgb(PAPER)))
+                    .tooltip(tooltip(if enabled {
+                        "今日累计 · 点开查看统计，右键托盘可暂停"
+                    } else {
+                        "查看键鼠统计"
+                    }))
+                    .child(dot(if enabled { LEAF } else { RUST }, 6.))
+                    .when(enabled, |e| {
+                        e.child(txt("今日", 12., TEXT))
+                            .child(icon("keyboard", 14., TEAL))
+                            .child(
+                                txt(crate::metrics::short(counters.keys), 12.5, INK)
+                                    .font_family(LATIN),
+                            )
+                            .child(icon("mouse", 14., TEAL))
+                            .child(
+                                txt(crate::metrics::short(counters.clicks()), 12.5, INK)
+                                    .font_family(LATIN),
+                            )
+                    })
+                    .when(!enabled, |e| {
+                        e.child(txt(
+                            if home.meter.failed {
+                                "键鼠统计不可用"
+                            } else {
+                                "键鼠统计已暂停"
+                            },
+                            12.,
+                            TEXT,
+                        ))
+                    }),
+            )
+        })
         .child(
             div()
                 .absolute()
@@ -192,6 +239,14 @@ impl Home {
             })
             .when(home, |e| {
                 e.child(
+                    b.link(
+                        "键鼠",
+                        Command::Stats(StatsAction::Open(Scope::All)),
+                        "keyboard",
+                    )
+                    .tooltip(tooltip("查看键鼠统计    Ctrl + Shift + K")),
+                )
+                .child(
                     b.link("回顾", Command::Page(Page::Journal), "history")
                         .tooltip(tooltip("查看记录    Ctrl + H")),
                 )
@@ -602,7 +657,25 @@ impl Home {
                 .line_height(px(large * 1.23))
                 .mt(px(gap * 0.65)),
             )
-            .child(txt(caption, 13., MUTED).mt(px(3.)))
+            .child(
+                row()
+                    .mt(px(3.))
+                    .w_full()
+                    .justify_between()
+                    .child(txt(caption, 13., MUTED).flex_1().min_w(px(0.)).truncate())
+                    .when_some(s.input.as_ref(), |e, log| {
+                        e.child(
+                            b.link(
+                                &crate::activity::run_label(&log.counts()),
+                                Command::Stats(StatsAction::Open(Scope::Live)),
+                                "keyboard",
+                            )
+                            .tooltip(tooltip("本轮有效专注期间的键鼠活动"))
+                            .h(px(25.))
+                            .child(icon("next", 12., LEAF)),
+                        )
+                    }),
+            )
             .when_some(pct, |e, f| {
                 e.child(
                     div()
@@ -775,11 +848,14 @@ impl Render for Home {
         let width = f32::from(w.viewport_size().width);
         let height = f32::from(w.viewport_size().height);
         let small = height < 635. || width < 860.;
+        let analytics = self.page == Page::Stats && self.dialog.is_none();
         let art_width = (height * 0.645)
             .min(width * 0.46)
             .min(width - if width < 840. { 445. } else { 493. })
             .max(186.);
-        let margin = if width - art_width >= 535. {
+        let margin = if analytics {
+            if width < 840. { 22. } else { 39. }
+        } else if width - art_width >= 535. {
             52.
         } else if width - art_width >= 485. {
             35.
@@ -795,6 +871,7 @@ impl Render for Home {
                     None => self.start_view(&bus, small, w, cx),
                 },
                 Page::Journal => self.journal(&bus, small),
+                Page::Stats => self.dashboard(&bus, (width - 2. * margin).min(960.), height),
                 Page::Settings(tab) => self.settings(&bus, tab, small),
                 Page::Entry(i) | Page::Receipt(i) => self.entry(&bus, i, small),
             }
@@ -811,13 +888,19 @@ impl Render for Home {
             .role(Role::Application)
             .aria_label("归舟")
             .on_key_down(cx.listener(Self::key))
-            .child(artwork(self, &bus, art_width, small))
+            .when(!analytics, |e| {
+                e.child(artwork(self, &bus, art_width, small))
+            })
             .child(
                 col()
                     .h_full()
                     .min_w(px(0.))
                     .flex_1()
-                    .child(self.header(&bus, w.is_maximized(), small))
+                    .child(if analytics {
+                        self.stats_header(&bus, w.is_maximized(), small)
+                    } else {
+                        self.header(&bus, w.is_maximized(), small)
+                    })
                     .child(
                         div()
                             .id("scroll-content")
@@ -832,11 +915,27 @@ impl Render for Home {
                                     .w_full()
                                     .items_center()
                                     .px(px(margin))
-                                    .pt(px(if small { 9. } else { 14. }))
-                                    .pb(px(if small { 19. } else { 36. }))
+                                    .pt(px(if analytics {
+                                        8.
+                                    } else if small {
+                                        9.
+                                    } else {
+                                        14.
+                                    }))
+                                    .pb(px(if analytics {
+                                        12.
+                                    } else if small {
+                                        19.
+                                    } else {
+                                        36.
+                                    }))
                                     .when(centered, |e| e.justify_center())
                                     .child(
-                                        div().w_full().max_w(px(538.)).flex_shrink_0().child(panel),
+                                        div()
+                                            .w_full()
+                                            .max_w(px(if analytics { 960. } else { 538. }))
+                                            .flex_shrink_0()
+                                            .child(panel),
                                     ),
                             ),
                     ),

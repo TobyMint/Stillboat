@@ -3,8 +3,8 @@
 1 24 "assets/app.manifest"
 100 10 "THIRD-PARTY.txt"
 1 VERSIONINFO
-FILEVERSION 1,0,2,0
-PRODUCTVERSION 1,0,2,0
+FILEVERSION 1,1,0,0
+PRODUCTVERSION 1,1,0,0
 FILEOS 0x40004L
 FILETYPE 1
 BEGIN
@@ -13,11 +13,11 @@ BEGIN
   BLOCK "080404B0"
   BEGIN
    VALUE "FileDescription", "归舟 · 专注与茶歇\0"
-   VALUE "FileVersion", "1.0.2\0"
+   VALUE "FileVersion", "1.1.0\0"
    VALUE "InternalName", "stillboat\0"
    VALUE "OriginalFilename", "Stillboat.exe\0"
    VALUE "ProductName", "归舟 Stillboat\0"
-   VALUE "ProductVersion", "1.0.2\0"
+   VALUE "ProductVersion", "1.1.0\0"
   END
  END
  BLOCK "VarFileInfo"

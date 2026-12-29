@@ -39,6 +39,19 @@ impl AssetSource for Assets {
 
 pub fn icon(name: &str, sz: f32, color: u32) -> Svg {
     let path = match name {
+        "mouse" => "M5 10a7 7 0 0 1 14 0v4a7 7 0 0 1-14 0Z M12 6v4",
+        "cycle" => "M4 12a8 8 0 0 1 14-5l2 2M20 4v5h-5 M20 12a8 8 0 0 1-14 5l-2-2M4 20v-5h5",
+        "route" => "M3 3l17 7-7 3-3 7Z M13 13l7 7",
+        "wheel" => "M7 6l5-4 5 4M7 18l5 4 5-4M12 6v12M3 10v4M21 10v4",
+        "bars" => "M4 20V12h3v8ZM11 20V4h3v16ZM18 20V8h3v12Z",
+        "calendar" => {
+            "M5 5h14q2 0 2 2v11q0 2-2 2H5q-2 0-2-2V7q0-2 2-2M8 3v4M16 3v4M3 10h18M8 14h2m3 0h2M8 17h2"
+        }
+        "plot" => "M3 19h18M3 4v15M6 14l5-6 4 4 6-8",
+        "copy" => "M8 8h12v13H8z M5 16H3V3h12v2",
+        "export" => "M12 3v12M7 10l5 5 5-5 M4 15v5h16v-5",
+        "import" => "M12 16V3 M7 8l5-5 5 5M4 15v5h16v-5",
+        "apps" => "M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z",
         "settings" => {
             "M10 2.8h4l.65 2.4 1.9 1.1 2.42-.64 2 3.47-1.73 1.8v2.14l1.73 1.8-2 3.47-2.42-.64-1.9 1.1-.65 2.4h-4l-.65-2.4-1.9-1.1-2.42.64-2-3.47 1.73-1.8v-2.14l-1.73-1.8 2-3.47 2.42.64 1.9-1.1Z M15.4 12a3.4 3.4 0 1 1-6.8 0a3.4 3.4 0 1 1 6.8 0Z"
         }

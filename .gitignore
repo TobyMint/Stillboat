@@ -12,6 +12,12 @@
 journal.json
 journal.tmp
 previous.json
+live.json
+live-previous.json
+live.tmp
+Stillboat-*.json
+daily_stats.json
+history.json
 unreadable-*.json
 .env
 .env.*

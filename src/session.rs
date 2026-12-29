@@ -1,6 +1,7 @@
 //! Time accounting without a background timer dependency. The ledger is the source
 //! of truth, including retroactive idle and distraction corrections.
 use crate::attention::Learning;
+use crate::metrics::{Days, FocusLog, InputPrefs};
 use chrono::{DateTime, Local, NaiveDate, TimeZone, Timelike};
 use serde::{Deserialize, Serialize};
 
@@ -91,6 +92,7 @@ pub const TEAS: [Tea; 3] = [Tea::Green, Tea::Black, Tea::Water];
 #[derive(Clone, Serialize, Deserialize, Debug)]
 #[serde(default)]
 pub struct Prefs {
+    pub input: InputPrefs,
     pub tea: Tea,
     pub minutes: Sec,
     pub green: [Sec; 3],
@@ -107,6 +109,7 @@ pub struct Prefs {
 impl Default for Prefs {
     fn default() -> Self {
         Self {
+            input: InputPrefs::default(),
             tea: Tea::Green,
             minutes: 0,
             green: [60, 75, 90],
@@ -133,6 +136,7 @@ impl Prefs {
         s.copied().unwrap_or(60).clamp(5, 600)
     }
     pub fn sanitize(&mut self) {
+        self.input.sanitize();
         self.minutes = self.minutes.clamp(0, 480);
         self.sensitivity = self.sensitivity.min(2);
         self.idle_after = self.idle_after.clamp(0, 3600);
@@ -194,6 +198,8 @@ pub struct Note {
 }
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct Session {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub input: Option<FocusLog>,
     pub title: String,
     pub started: Sec,
     pub cursor: Sec,
@@ -221,6 +227,7 @@ impl Session {
     pub fn new(title: &str, p: &Prefs, t: Sec, cycle: u8) -> Self {
         let name = title.trim();
         Self {
+            input: p.input.enabled.then(FocusLog::default),
             title: if name.is_empty() {
                 DEFAULT_GOAL.to_string()
             } else {
@@ -475,6 +482,8 @@ impl Session {
 #[derive(Default, Clone, Serialize, Deserialize, Debug)]
 #[serde(default)]
 pub struct Book {
+    pub revision: u64,
+    pub inputs: Days,
     pub prefs: Prefs,
     pub learning: Learning,
     pub active: Option<Session>,

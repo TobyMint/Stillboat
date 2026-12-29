@@ -1,6 +1,6 @@
 [package]
 name = "stillboat"
-version = "1.0.2"
+version = "1.1.0"
 edition = "2024"
 description = "归舟 · Windows 上的专注与茶歇"
 publish = false
@@ -11,14 +11,14 @@ gpui_platform_windows = { version = "=0.3.0", default-features = false, features
 windows-sys = { version = "0.61.2", features = [
     "Win32_Foundation", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_Security",
     "Win32_Storage_FileSystem", "Win32_System_LibraryLoader", "Win32_System_Threading",
-    "Win32_UI_HiDpi", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell",
+    "Win32_UI_HiDpi", "Win32_UI_Input", "Win32_System_RemoteDesktop", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell",
     "Win32_UI_WindowsAndMessaging", "Win32_Media_Audio", "Win32_System_SystemInformation",
 ] }
 raw-window-handle = "0.6.2"
 anyhow = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-chrono = { version = "0.4", default-features = false, features = ["clock"] }
+chrono = { version = "0.4", default-features = false, features = ["clock", "serde"] }
 unicode-segmentation = "1"
 
 [features]

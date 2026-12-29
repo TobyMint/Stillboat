@@ -1,4 +1,5 @@
 use super::*;
+use crate::activity::Scope;
 use crate::{
     design::*,
     view::{day_label, tea_picker},
@@ -128,6 +129,9 @@ impl Home {
         match tab {
             0 => {
                 body=body.child(toggle(b,"走神提醒","只在专注时，本机分析前台应用名和窗口标题。",Command::Watch,p.watch))
+                    .child(row().justify_between().child(meta("键鼠统计",
+                        if self.meter.failed{"暂时不可用，可在偏好里重试。"}else if p.input.enabled{"正在本机累计键鼠活动，不保存输入文字。"}else{"已暂停，历史统计仍保留。"}))
+                        .child(b.link("键鼠偏好",Command::Stats(StatsAction::Preferences),"keyboard")))
                     .child(col().gap(px(8.)).child(row().justify_between().child(bold("提醒频率",14.,TEXT))
                         .child(b.link("预览提醒",Command::Preview,"bell")))
                         .child(strip().children(["轻柔","适中","及时"].into_iter().enumerate().map(|(i,text)|b.option(text,Command::Sensitivity(i),p.sensitivity==i)))))
@@ -393,7 +397,7 @@ impl Home {
             Dialog::Clear | Dialog::Forget => {
                 let all = dialog == Dialog::Clear;
                 body=body.child(heading(if all{"清除本机记录？"}else{"重置学习记录？"},28.))
-                    .child(txt(if all{"将清除全部历史、暂存的念头、任务草稿和提醒反馈。你的使用习惯和冲泡时间会保留。此操作无法撤回。"}
+                    .child(txt(if all{"将清除全部历史、键鼠统计、暂存的念头、任务草稿和提醒反馈。你的使用习惯和冲泡时间会保留。此操作无法撤回。"}
                     else{"之前关于走神的反馈会被清除，专注和茶歇记录保留。此操作无法撤回。"},14.,TEXT))
                     .child(buttons(if all{"确认清除"}else{"确认重置"}));
             }
@@ -525,6 +529,32 @@ impl Home {
                     )),
             )
             .child(line());
+        let usage = self.book.input_day(chosen);
+        if !usage.empty() {
+            body = body.child(
+                b.button(
+                    "当天键鼠统计",
+                    Command::Stats(StatsAction::FromDate(chosen)),
+                )
+                .h(px(36.))
+                .px(px(10.))
+                .bg(rgb(0xeff2ea))
+                .hover(|s| s.bg(rgb(MIST)))
+                .justify_between()
+                .child(
+                    row()
+                        .gap(px(8.))
+                        .child(icon("keyboard", 16., TEAL))
+                        .child(txt("全天键鼠", 13., TEAL)),
+                )
+                .child(txt(crate::activity::run_label(&usage), 13., TEXT))
+                .child(icon("next", 14., TEAL))
+                .tooltip(tooltip(format!(
+                    "其中专注   {}",
+                    crate::activity::run_label(&self.book.input_focus(chosen))
+                ))),
+            );
+        }
         if let Some(s) = &self.book.active
             && s.has_day(chosen)
         {
@@ -622,6 +652,11 @@ impl Home {
             )
             .child(heading(s.title.clone(), 25.))
             .child(col().gap(px(12.)).child(stats(s)).child(timeline(s, 8.)));
+        if let Some(log) = s.input.as_ref() {
+            body = body.child(self.session_metrics(b, log.counts(), Scope::Record(i)));
+        } else {
+            body = body.child(txt("这次没有记录键鼠数据", 12., MUTED));
+        }
         let green = s.cups.iter().filter(|c| c.tea == Tea::Green).count();
         let black = s.cups.len() - green;
         let mut recap = vec![];

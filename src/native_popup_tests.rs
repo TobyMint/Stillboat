@@ -5,7 +5,7 @@ use super::*;
 use gpui::{AsyncApp, WindowHandle};
 use std::cell::RefCell;
 
-async fn check_frame(
+pub(crate) async fn check_frame(
     cx: &mut AsyncApp,
     popup: WindowHandle<Bubble>,
     label: &str,
@@ -117,6 +117,7 @@ async fn scenario(cx: &mut AsyncApp) -> anyhow::Result<()> {
     })?;
     check_frame(cx, popup, "tea-ready", true).await?;
     handle.hide();
+    crate::dashboard_frames::exercise(cx, main, popup).await?;
     std::fs::remove_dir(dir)?;
     Ok(())
 }

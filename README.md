@@ -6,6 +6,6 @@ Windows 上的专注助手，用 Rust 和 GPUI 构建。绿茶三泡，红茶四
 
 [**下载 Windows x64 版**](https://github.com/TobyMint/Stillboat/releases/latest/download/Stillboat.exe) · [使用指南](GUIDE.md) · [从源码构建](BUILD.md)
 
-写下一件事，按 `Enter` 开始。用 `Ctrl + Alt + G` 切换浮窗。点 × 收进托盘，右键托盘图标选「保存并退出」。
+写下一件事，按 `Enter` 开始。`Ctrl + Alt + G` 切换浮窗，`Ctrl + Shift + K` 查看键鼠统计。点 × 收进托盘，右键托盘图标退出。
 
-走神提醒默认开启，可随时关闭。前台应用名和窗口标题只在本机分析，不保存原文。
+全天和专注期间的键鼠活动分别汇总，数据留在本机。键位热图和应用排行默认关闭。

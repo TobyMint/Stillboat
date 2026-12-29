@@ -415,3 +415,121 @@ fn nudge_is_advisory_and_keeps_window_information_out_of_the_book() {
     });
     fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn hotkey_goes_to_activity_without_destroying_input() {
+    let (_app, mut window, dir) = rig("activity-key");
+    let example = "回到桌面，写完今天的小结";
+    window.update(|h, w, cx| h.draft(example, w, cx));
+    window.draw();
+    window.simulate_keystroke("ctrl-a");
+    window.simulate_keystroke("ctrl-shift-k");
+    window.draw();
+    window.read(|h, cx| {
+        assert_eq!(h.page, Page::Stats);
+        assert_eq!(h.intent.read(cx).input(), example);
+    });
+    action(&mut window, Command::Back);
+    assert_eq!(window.read(|h, cx| h.intent.read(cx).input()), example);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn calendar_drills_into_leap_day_and_keeps_scope() {
+    use crate::activity::{Nav, Panel, Period, Report, Scope, StatsAction as A, stats};
+    let (_app, mut win, dir) = rig("calendar");
+    let day = NaiveDate::from_ymd_opt(2024, 2, 29).unwrap();
+    win.update(|h, _, cx| {
+        h.book.inputs.entry(day).or_default().total.n.keys = 380;
+        h.stats = Nav {
+            panel: Panel::Calendar,
+            anchor: Some(day),
+            ..Default::default()
+        };
+        h.page = Page::Stats;
+        let report = Report::build(&h.book, &h.stats);
+        assert_eq!(report.columns.len(), 366);
+        assert_eq!(report.columns[59].day, Some(day));
+        assert_eq!(report.columns[59].all.keys, 380);
+        assert_eq!(report.days, 1);
+        cx.notify();
+    });
+    win.draw();
+    action(&mut win, stats(A::Scope(Scope::Focus)));
+    action(&mut win, stats(A::Drill(day)));
+    win.read(|h, _| {
+        assert_eq!(h.stats.scope, Scope::Focus);
+        assert_eq!(h.stats.panel, Panel::Trend);
+        assert_eq!(h.stats.period, Period::Day);
+        assert_eq!(h.stats.anchor, Some(day));
+        assert_eq!(Report::build(&h.book, &h.stats).summary.n.keys, 0);
+    });
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn foreground_tray_and_focus_collect_exactly_once_then_pause_and_clear() {
+    use crate::activity::{Confirm, Panel, Scope, StatsAction as A, stats};
+    let (_app, mut win, dir) = rig("stats-tray");
+    let today = date(now());
+    action(&mut win, Command::Tray);
+    let tick = |win: &mut TestAppWindow<Home>, n| {
+        counter::fixture_batch(now(), n);
+        win.update(|h, w, cx| {
+            h.last_tick = now() - 2;
+            h.saved_at = now() - 16;
+            h.poll(w, cx);
+        });
+        counter::clear_fixture();
+    };
+    tick(&mut win, 10);
+    tick(&mut win, 20);
+    win.read(|h, _| {
+        assert_eq!(h.book.input_day(today).keys, 30);
+        assert_eq!(h.store.load().unwrap().0.input_day(today).keys, 30);
+        assert!(h.store.dir.join("live.json").is_file());
+        assert!(!h.meter.dirty);
+    });
+    counter::fixture_batch(now(), 1);
+    action(&mut win, Command::Start);
+    counter::clear_fixture();
+    tick(&mut win, 100);
+    action(&mut win, Command::Tray);
+    tick(&mut win, 7);
+    counter::fixture_batch(now(), 4);
+    action(&mut win, Command::Brew);
+    counter::clear_fixture();
+    tick(&mut win, 12);
+    action(&mut win, Command::Pour);
+    action(&mut win, stats(A::Toggle));
+    tick(&mut win, 99);
+    action(&mut win, stats(A::Toggle));
+    tick(&mut win, 3);
+    win.read(|h, _| {
+        assert_eq!(h.book.input_focus(today).keys, 114);
+        assert_eq!(h.book.input_day(today).keys, 157);
+        assert_eq!(h.store.load().unwrap().0.input_focus(today).keys, 114);
+    });
+    action(&mut win, stats(A::Open(Scope::Live)));
+    action(&mut win, stats(A::View(Panel::Keys)));
+    action(&mut win, stats(A::Map));
+    action(&mut win, stats(A::Metric(metrics::Metric::Wheel)));
+    assert_eq!(win.read(|h, _| h.stats.panel), Panel::Trend);
+    action(&mut win, stats(A::View(Panel::Apps)));
+    action(&mut win, stats(A::Apps));
+    action(&mut win, stats(A::View(Panel::Options)));
+    action(&mut win, stats(A::Ask(Confirm::Erase)));
+    action(&mut win, stats(A::Cancel));
+    assert_eq!(win.read(|h, _| h.book.input_day(today).keys), 157);
+    action(&mut win, stats(A::Ask(Confirm::Erase)));
+    action(&mut win, stats(A::Approve));
+    win.read(|h, _| {
+        let restored = h.store.load().unwrap().0;
+        assert!(restored.inputs.is_empty());
+        assert!(restored.active.is_some());
+        assert!(!h.store.dir.join("live.json").exists());
+        assert!(restored.input_focus(today).empty());
+        assert!(restored.prefs.input.keymap && restored.prefs.input.apps);
+    });
+    fs::remove_dir_all(dir).unwrap();
+}

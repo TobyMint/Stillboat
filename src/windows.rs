@@ -139,6 +139,31 @@ impl Handle {
             );
         }
     }
+    #[cfg(all(test, feature = "native-popup-tests"))]
+    pub fn size_hidden(self, width: f32, height: f32) {
+        assert!(self.exists() && !self.visible());
+        unsafe {
+            let mut outside = RECT::default();
+            let mut inner = RECT::default();
+            assert_ne!(GetWindowRect(self.raw(), &mut outside), 0);
+            assert_ne!(GetClientRect(self.raw(), &mut inner), 0);
+            let scale = GetDpiForWindow(self.raw()).max(96) as f32 / 96.;
+            let w = (width * scale).round() as i32 + outside.right - outside.left - inner.right;
+            let h = (height * scale).round() as i32 + outside.bottom - outside.top - inner.bottom;
+            assert_ne!(
+                SetWindowPos(
+                    self.raw(),
+                    null_mut(),
+                    0,
+                    0,
+                    w,
+                    h,
+                    SWP_NOMOVE | SWP_NOACTIVATE | SWP_NOZORDER
+                ),
+                0
+            );
+        }
+    }
 }
 
 pub fn report(error: &str) {
@@ -282,6 +307,8 @@ pub fn chime() {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Signal {
     Show,
+    Stats,
+    ToggleStats,
     Toggle,
     TrayReset,
     Leave,
@@ -313,6 +340,9 @@ unsafe extern "system" fn window_proc(
     _data: usize,
 ) -> LRESULT {
     match msg {
+        WM_INPUT | WM_INPUT_DEVICE_CHANGE | WM_POWERBROADCAST | WM_WTSSESSION_CHANGE => {
+            crate::counter::message(msg, w, l);
+        }
         WM_HOTKEY if w == HOTKEY_ID as usize => {
             send(Signal::Toggle);
             return 0;
@@ -343,6 +373,7 @@ pub struct Bridge {
     pub hotkey: bool,
     pub tray: bool,
     hooked: bool,
+    inputs: crate::counter::Subscription,
 }
 impl Bridge {
     pub fn attach(main: Handle, hotkey: bool) -> Self {
@@ -351,6 +382,7 @@ impl Bridge {
             hotkey: false,
             tray: false,
             hooked: false,
+            inputs: Default::default(),
         };
         if !main.exists() {
             return bridge;
@@ -362,6 +394,16 @@ impl Bridge {
         bridge.install_tray();
         bridge.toggle_key(hotkey);
         bridge
+    }
+    pub fn set_input(&mut self, prefs: crate::metrics::InputPrefs) -> bool {
+        self.inputs.configure(
+            if self.hooked {
+                self.main.raw()
+            } else {
+                null_mut()
+            },
+            prefs,
+        )
     }
     fn data(&self, label: &str) -> NOTIFYICONDATAW {
         // Win32 MAKEINTRESOURCEW(1) encodes the icon identifier in the low word.
@@ -431,6 +473,33 @@ impl Bridge {
             }
         }
     }
+    pub fn milestone(&self, number: u64) {
+        if !self.tray {
+            return;
+        }
+        let mut note = self.data("归舟 · 键鼠统计");
+        note.uFlags = NIF_INFO;
+        note.dwInfoFlags = NIIF_NONE | NIIF_NOSOUND;
+        for (d, c) in note
+            .szInfoTitle
+            .iter_mut()
+            .zip("归舟 · 今日键鼠".encode_utf16())
+        {
+            *d = c;
+        }
+        for (d, c) in note.szInfo.iter_mut().zip(
+            format!(
+                "今天已敲下 {} 次按键。松松手，喝口茶吧。",
+                crate::metrics::number(number)
+            )
+            .encode_utf16(),
+        ) {
+            *d = c;
+        }
+        unsafe {
+            Shell_NotifyIconW(NIM_MODIFY, &note);
+        }
+    }
     pub fn toggle_key(&mut self, on: bool) {
         if self.hotkey == on || !self.hooked {
             return;
@@ -449,7 +518,7 @@ impl Bridge {
             }
         }
     }
-    pub fn menu(&self, running: bool, away: bool) {
+    pub fn menu(&self, running: bool, away: bool, counting: bool) {
         unsafe {
             let menu = CreatePopupMenu();
             if menu.is_null() {
@@ -461,6 +530,15 @@ impl Bridge {
                 AppendMenuW(menu, MF_STRING, id, wide(text).as_ptr());
             };
             entry(1, "展开归舟");
+            entry(5, "键鼠统计");
+            entry(
+                6,
+                if counting {
+                    "暂停键鼠统计"
+                } else {
+                    "开启键鼠统计"
+                },
+            );
             if running {
                 entry(2, "切换浮窗");
                 entry(3, if away { "回到专注" } else { "暂时离席" });
@@ -484,6 +562,8 @@ impl Bridge {
                 2 => send(Signal::Toggle),
                 3 => send(Signal::Leave),
                 4 => send(Signal::Quit),
+                5 => send(Signal::Stats),
+                6 => send(Signal::ToggleStats),
                 _ => (),
             }
         }
@@ -491,6 +571,7 @@ impl Bridge {
 }
 impl Drop for Bridge {
     fn drop(&mut self) {
+        self.inputs.stop();
         self.toggle_key(false);
         unsafe {
             if self.tray {

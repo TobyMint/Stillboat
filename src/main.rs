@@ -1,9 +1,17 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod activity;
 mod attention;
 mod bubble;
+mod counter;
+mod dashboard;
+#[cfg(all(test, feature = "native-popup-tests"))]
+mod dashboard_frames;
 mod design;
 mod input;
+mod keymap;
+mod keystats_import;
+mod metrics;
 #[cfg(all(test, feature = "native-popup-tests"))]
 mod native_popup_tests;
 mod pages;
@@ -14,6 +22,7 @@ mod store;
 mod view;
 mod windows;
 
+use activity::{Nav, Scope, StatsAction};
 use attention::Coach;
 use bubble::{Bubble, BubbleState};
 use chrono::NaiveDate;
@@ -35,6 +44,7 @@ use windows::{Bridge, Handle, Signal};
 enum Page {
     #[default]
     Home,
+    Stats,
     Settings(u8),
     Journal,
     Entry(usize),
@@ -64,6 +74,7 @@ impl Dialog {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Command {
+    Stats(StatsAction),
     Page(Page),
     Open(Dialog),
     Back,
@@ -117,6 +128,8 @@ struct Home {
     book: Book,
     store: Store,
     bridge: Bridge,
+    meter: metrics::Meter,
+    stats: Nav,
     bubble: Handle,
     bubble_state: Entity<BubbleState>,
     coach: Coach,
@@ -136,6 +149,7 @@ struct Home {
     idle_seen: bool,
     last_tick: Sec,
     saved_at: Sec,
+    full_day: Option<NaiveDate>,
     saved_draft: String,
     save_error: bool,
     toast: Option<(String, Instant)>,
@@ -153,7 +167,10 @@ impl Home {
         let focus = cx.focus_handle();
         let intent = cx.new(|cx| TextInput::new(&book.draft, INTENT_HINT, 17., cx));
         let edit = cx.new(|cx| TextInput::new("", "", 16., cx));
-        let bridge = Bridge::attach(Handle::from(w), book.prefs.hotkey);
+        let mut bridge = Bridge::attach(Handle::from(w), book.prefs.hotkey);
+        let mut meter = metrics::Meter::default();
+        meter.failed = !bridge.set_input(book.prefs.input);
+        counter::working(book.active.as_ref().is_some_and(|s| s.phase == Phase::Work));
         if book.active.is_none() {
             intent.focus_handle(cx).focus(w, cx);
         } else {
@@ -181,6 +198,8 @@ impl Home {
             book,
             store,
             bridge,
+            meter,
+            stats: Nav::default(),
             bubble: Handle::default(),
             bubble_state: cx.new(|_| BubbleState::default()),
             coach: Coach::default(),
@@ -200,6 +219,7 @@ impl Home {
             idle_seen: false,
             last_tick: t,
             saved_at: t,
+            full_day: None,
             save_error: false,
             toast: notice.map(|s| (s.to_string(), Instant::now() + Duration::from_secs(5))),
             scroll: gpui::ScrollHandle::new(),
@@ -212,18 +232,33 @@ impl Home {
         if self.book.active.is_none() && !self.intent.read(cx).composing() {
             self.book.draft = self.intent.read(cx).input();
         }
-        let result = if both {
-            self.store.rewrite_both(&self.book)
-        } else {
-            self.store.write(&self.book)
-        };
+        let result = self.store.save_full(&mut self.book, both);
         self.save_error = result.is_err();
         if let Err(e) = result {
             eprintln!("保存失败：{e:#}");
         } else {
             self.saved_draft.clone_from(&self.book.draft);
+            self.meter.dirty = false;
+            self.full_day = Some(date(now()));
         }
         self.saved_at = now();
+    }
+    fn checkpoint(&mut self, t: Sec, cx: &App) {
+        let day = date(t);
+        if self.save_error
+            || self.full_day != Some(day)
+            || self.book.revision == 0
+            || self.book.active.is_none() && self.intent.read(cx).input() != self.saved_draft
+        {
+            self.save(false, cx);
+            return;
+        }
+        if self.store.checkpoint(&self.book, day).is_err() {
+            self.save(false, cx);
+        } else {
+            self.meter.dirty = false;
+            self.saved_at = t;
+        }
     }
     fn reset_scroll(&mut self) {
         self.scroll = gpui::ScrollHandle::new();
@@ -332,11 +367,15 @@ impl Home {
             }
             Some(Dialog::Clear) => {
                 self.book.history.clear();
+                self.book.clear_inputs();
+                self.meter.stop();
+                self.meter.reset_phase();
+                counter::reset_speeds();
                 self.book.learning = Default::default();
                 self.coach = Coach::default();
                 self.intent.update(cx, |i, cx| i.reset(w, cx));
                 self.book.draft.clear();
-                self.say("已清除历史、草稿与提醒反馈");
+                self.say("已清除历史、键鼠统计、草稿与提醒反馈");
                 reset = true;
             }
             Some(Dialog::Remove(index)) => {
@@ -373,14 +412,26 @@ impl Home {
                 self.enter_compact();
             }
         } else {
+            if self.page == Page::Stats && self.stats.go_back_one() {
+                self.reset_scroll();
+                return;
+            }
             self.page = match self.page {
                 Page::Entry(_) => Page::Journal,
+                Page::Stats => {
+                    self.dialog = self.stats.saved_dialog.take();
+                    self.return_compact = self.stats.saved_compact;
+                    self.stats.saved_compact = false;
+                    self.stats.back
+                }
                 _ => Page::Home,
             };
         }
         self.toast = None;
         self.reset_scroll();
-        if self.page == Page::Home && self.book.active.is_none() {
+        if self.dialog.is_some_and(Dialog::has_field) {
+            self.edit.focus_handle(cx).focus(w, cx);
+        } else if self.page == Page::Home && self.book.active.is_none() {
             self.intent.focus_handle(cx).focus(w, cx);
         } else {
             self.focus.focus(w, cx);
@@ -399,6 +450,7 @@ impl Home {
     }
     fn expand(&mut self) {
         self.compact = false;
+        self.stats.mini = false;
         self.popup_until = 0;
         self.bubble.hide();
         self.bridge.main.show();
@@ -413,12 +465,14 @@ impl Home {
             return;
         }
         self.page = Page::Home;
+        self.stats.mini = false;
         self.compact = true;
         self.bridge.main.minimize();
     }
     fn update_bubble(&mut self, t: Sec, cx: &mut Context<Self>) {
         if self.compact && self.bridge.main.visible() {
             self.compact = false;
+            self.stats.mini = false;
             self.popup_until = 0;
         }
         // Publish the complete frame before SetWindowPos. Windows can call back
@@ -456,18 +510,7 @@ impl Home {
         self.popup_until = 0;
     }
     fn tip(&self) {
-        if let Some(s) = &self.book.active {
-            self.bridge.tip(&format!(
-                "归舟 · {}   {}{}",
-                s.phase_label(),
-                stopwatch(s.work()),
-                if self.bridge.hotkey {
-                    "    Ctrl + Alt + G"
-                } else {
-                    ""
-                }
-            ));
-        }
+        self.bridge.tip(&self.stats_tip());
     }
     fn update_session(&mut self, t: Sec, check: bool) -> bool {
         if self.book.active.is_none() {
@@ -497,6 +540,11 @@ impl Home {
                 }
                 Event::Infused | Event::AsideDue => self.remind(t, true),
                 Event::Idle | Event::Gap => {
+                    if let Some(s) = &mut self.book.active {
+                        let from = s.phase_since.saturating_add(1);
+                        self.meter.rewind(s, from);
+                    }
+                    counter::working(false);
                     self.quiet(t);
                     self.idle_seen = false;
                 }
@@ -527,6 +575,8 @@ impl Home {
     fn poll(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         for s in windows::signals() {
             let cmd = match s {
+                Signal::Stats => Command::Stats(StatsAction::Open(Scope::All)),
+                Signal::ToggleStats => Command::Stats(StatsAction::Toggle),
                 Signal::Show => Command::Expand,
                 Signal::Toggle => {
                     if self.compact || !self.bridge.main.visible() || self.book.active.is_none() {
@@ -552,6 +602,7 @@ impl Home {
                             .active
                             .as_ref()
                             .is_some_and(|s| s.phase != Phase::Work),
+                        self.book.prefs.input.enabled && !self.meter.failed,
                     );
                     continue;
                 }
@@ -582,6 +633,7 @@ impl Home {
         if self.goal_prompt && self.popup_until > 0 && t >= self.popup_until {
             self.goal_prompt = false;
         }
+        let inputs = self.collect_inputs(t);
         let event = self.update_session(t, true);
         self.update_bubble(t, cx);
         if self
@@ -590,11 +642,10 @@ impl Home {
             .as_ref()
             .is_some_and(|s| s.phase != Phase::Reopen)
         {
-            if t % 15 == 0 || event {
-                self.tip();
-            }
-            if event || t.abs_diff(self.saved_at) >= 15 {
+            if event {
                 self.save(false, cx);
+            } else if t.abs_diff(self.saved_at) >= 15 {
+                self.checkpoint(t, cx);
             }
             cx.notify();
         } else if self.book.active.is_none()
@@ -604,7 +655,18 @@ impl Home {
         {
             self.save(false, cx);
         }
-        if day_changed {
+        if self.meter.dirty && t.abs_diff(self.saved_at) >= 15 {
+            self.checkpoint(t, cx);
+        }
+        if day_changed || event || t % 15 == 0 || inputs && t % 2 == 0 {
+            self.tip();
+        }
+        if day_changed
+            || inputs && self.bridge.main.visible()
+            || self.page == Page::Stats
+                && self.bridge.main.visible()
+                && !self.meter.recent.is_empty()
+        {
             cx.notify();
         }
     }
@@ -612,9 +674,16 @@ impl Home {
     fn act(&mut self, cmd: Command, w: &mut Window, cx: &mut Context<Self>) {
         use Command::*;
         let t = now();
+        self.collect_inputs(t);
         let mut persist = self.update_session(t, false);
+        let was_working = self.is_working();
         let mut both = false;
         match cmd {
+            Stats(action) => {
+                let saved = self.stats_action(action, w, cx);
+                persist |= saved.0;
+                both = saved.1;
+            }
             Page(page) => {
                 if self.dialog.is_some() {
                     return;
@@ -657,6 +726,7 @@ impl Home {
                     self.dialog = None;
                 }
                 self.compact = false;
+                self.stats.mini = false;
                 self.return_compact = false;
                 self.popup_until = 0;
                 self.preview = false;
@@ -687,6 +757,7 @@ impl Home {
                     self.preview = false;
                 } else {
                     self.compact = false;
+                    self.stats.mini = false;
                     self.goal_prompt = false;
                     if self.coach.pending.is_some() {
                         self.coach.quiet(t + 300);
@@ -867,6 +938,11 @@ impl Home {
                         && let Some(s) = &mut self.book.active
                     {
                         let seconds = s.drift(prompt.since);
+                        if seconds > 0 {
+                            self.meter.rewind(s, s.cursor - seconds);
+                            counter::working(false);
+                            counter::working(true);
+                        }
                         self.say(format!("已将 {} 记为走神", elapsed(seconds)));
                         if !prompt.return_to.is_some_and(windows::restore) {
                             self.expand();
@@ -916,6 +992,27 @@ impl Home {
                     if s.spent(Kind::Drift) > 0 {
                         text.push_str(&format!("走神 {}\n", stopwatch(s.spent(Kind::Drift))));
                     }
+                    if let Some(log) = &s.input {
+                        let n = log.counts();
+                        let parts = metrics::METRICS
+                            .into_iter()
+                            .map(|m| {
+                                let (value, unit) =
+                                    metrics::units(n.value(m), m, &self.book.prefs.input);
+                                format!(
+                                    "{} {}{value} {unit}",
+                                    m.label(),
+                                    if m == metrics::Metric::Travel && self.book.prefs.input.meters
+                                    {
+                                        "≈ "
+                                    } else {
+                                        ""
+                                    }
+                                )
+                            })
+                            .collect::<Vec<_>>();
+                        text.push_str(&format!("{}\n", parts.join(" · ")));
+                    }
                     for note in &s.notes {
                         text.push_str(&format!("\n- {}  {}", clock(note.at), note.text));
                     }
@@ -925,6 +1022,16 @@ impl Home {
                     cx.write_to_clipboard(gpui::ClipboardItem::new_string(text));
                     self.say("这次记录已复制");
                 }
+            }
+        }
+        if was_working != self.is_working() {
+            self.meter.reset_phase();
+            counter::working(self.is_working());
+            if self.book.prefs.input.enabled
+                && self.is_working()
+                && let Some(s) = &mut self.book.active
+            {
+                s.input.get_or_insert_with(metrics::FocusLog::default);
             }
         }
         if persist {
@@ -968,7 +1075,12 @@ impl Home {
             {
                 Command::Start
             }
-            "n" if mods.control && active && self.dialog.is_none() => Command::Open(Dialog::Idea),
+            "k" if mods.control && mods.shift && !mods.alt && self.dialog.is_none() => {
+                Command::Stats(StatsAction::Open(Scope::All))
+            }
+            "n" if mods.control && active && self.dialog.is_none() && self.page != Page::Stats => {
+                Command::Open(Dialog::Idea)
+            }
             "m" if mods.control && active && self.dialog.is_none() => Command::Compact,
             "h" if mods.control && self.dialog.is_none() => Command::Page(Page::Journal),
             "," if mods.control && self.dialog.is_none() => Command::Page(Page::Settings(0)),
